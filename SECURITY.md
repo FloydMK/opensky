@@ -25,6 +25,14 @@ Opensky can click and type in apps with your desktop permissions. A model can mi
 
 ## What leaves your computer?
 
+### Motion voice options on Windows
+
+For [Motion voice](docs/motion-voice.md), the optional Fluid bundle replaces local Whisper transcription on supported connections and languages. Holding the shortcut buffers one utterance locally. Only an explicit submission of the edited draft enters the command pipeline. A short press retains the normal voice workflow, including automatic actions.
+
+The separate **OpenAI voice** menu starts paid, temporary calls. GPT-Live 1.1 receives audio only. GPT-Realtime 2.1 and mini also start voice-only unless screen access and desktop actions are selected for that call. In that case the primary display, action details and tool results may reach OpenAI. The app requires a fresh user gesture to start, discards pending audio on Stop, and does not copy the default provider's preferences into the conversation. Mute silences the microphone. Stop ends the session. A dedicated voice key is encrypted separately for this Windows account. Other software acting as this user may still access protected data.
+
+The table below describes the standard providers. The OpenAI Realtime provider in that table is a different entry point from the temporary calls.
+
 | Connection | What gets sent and where |
 | --- | --- |
 | Built-in commands | No model call. Screenshots replace the clipboard contents. Recordings go to local files. Clipboard managers and sync services may keep copies. Stop any live session first if you want to end sharing. |

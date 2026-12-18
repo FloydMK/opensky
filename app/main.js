@@ -417,12 +417,14 @@ const guard = new Guard({
   patchMatches,
 });
 function reviewMode() {
-  return reviewLevel(config);
+  // A temporary connection never inherits a provider's reduced review setting.
+  return call?.control ? "all" : reviewLevel(config);
 }
 // The answer to a question is always recognized on this computer. Without a
 // speech server here, people click or use the keys. It never goes to an AI.
 let answer, answered;
 async function canHearAnswer(signal) {
+  if (call) return false;
   if (!voice || !whisperLanguage(config.language)) return false;
   return Promise.race([
     ready("whisper", fetch, signal).then(
@@ -489,7 +491,7 @@ const updates = new Updates({
   tr,
   app,
   shell,
-  busy: () => busy || voice,
+  busy: () => busy || voice || draftId !== undefined,
   beforeRestart: () => stop(),
   // The bar asks, so the answer is one of its two buttons.
   ask: async ({ title, text, action }) => {
@@ -607,6 +609,182 @@ function change(name, value) {
   refreshSettings();
   return settings();
 }
+// Paid voice sessions have a separate, one-shot entry point. The shortcut,
+// a saved preference or a provider response cannot start one.
+const {
+  VoiceCall,
+  Duplex,
+  liveModel,
+  validChoice,
+  storeVoiceKey,
+  voiceKey,
+  voiceProblem,
+  keyProblem,
+  invalid: callError,
+} = require("./voice-call");
+let call;
+function voiceOptions() {
+  if (!windows || !config.onboarded || config.voice === false) return;
+  return {
+    saved: !!config.voiceSecret,
+    existing: !!(config.secret || providerEnv.OPENAI_API_KEY),
+  };
+}
+function availableForCall(event) {
+  return (
+    fromBar(event) &&
+    bar.isFocused() &&
+    !!voiceOptions() &&
+    !setup?.active &&
+    !busy &&
+    !call &&
+    !reviewing() &&
+    draftId === undefined &&
+    (!dictation || dictation.mode === "tap")
+  );
+}
+let gesture;
+ipcMain.on("voiceGesture", (event, kind) => {
+  if (kind === "draft") {
+    if (
+      fromBar(event) &&
+      bar.isFocused() &&
+      draftId !== undefined &&
+      !voice &&
+      !busy &&
+      !reviewing()
+    )
+      gesture = { kind, id: draftId, at: performance.now() };
+    return;
+  }
+  if (
+    availableForCall(event) &&
+    !voice &&
+    !dictation &&
+    ["talk", "share", "save", "remove"].includes(kind)
+  )
+    gesture = { kind, at: performance.now() };
+});
+function consumeGesture(event, kind) {
+  if (!fromBar(event)) return false;
+  const last = gesture;
+  gesture = undefined;
+  return (
+    last?.kind === kind &&
+    performance.now() - last.at < 1500 &&
+    availableForCall(event) &&
+    !voice &&
+    !dictation
+  );
+}
+ipcMain.on("voiceMenu", (event) => {
+  if (
+    !fromBar(event) ||
+    !voiceOptions() ||
+    busy ||
+    reviewing() ||
+    setup?.active ||
+    call ||
+    draftId !== undefined ||
+    (dictation && dictation.mode !== "tap")
+  )
+    return;
+  if (voice || dictation) stop();
+  show({ listen: false, news: false });
+  ui("open", "conversation");
+});
+ipcMain.handle("voiceKey", async (event, key) => {
+  if (!consumeGesture(event, key === null ? "remove" : "save"))
+    throw Error("Voice settings unavailable.");
+  try {
+    const before = config;
+    const updated = await storeVoiceKey(before, key, safeStorage);
+    if (before !== config || !availableForCall(event) || voice || dictation)
+      throw Error();
+    write(updated);
+  } catch {
+    throw Error("Use an OpenAI project key and unlock the Windows key store.");
+  }
+  return settings();
+});
+ipcMain.handle("conversation", async (event, options) => {
+  if (
+    !consumeGesture(event, options?.control ? "share" : "talk") ||
+    !validChoice(options)
+  )
+    throw Error("Voice settings unavailable.");
+  if (!["ready", "test"].includes(permissionState().mic))
+    throw Error("Voice stopped. Check your microphone and try again.");
+  const id = ++voiceSequence;
+  const current = new VoiceCall(
+    id,
+    options,
+    (name, data) => {
+      if (call === current) ui(name, data);
+    },
+    (message) => {
+      if (call !== current) return;
+      stop();
+      end("notice", {
+        title: tr("OpenAI voice"),
+        text: tr(message),
+        left: { label: tr("Close"), act: "dismiss" },
+        right:
+          message === keyProblem
+            ? { label: tr("API key"), act: "settings", page: "voiceKey" }
+            : { label: tr("Voice"), act: "settings", page: "conversation" },
+      });
+    },
+  );
+  // Retire outstanding callbacks and tracks belonging to the former provider.
+  sharing.end();
+  ui("releaseDisplay");
+  call = current;
+  voice = busy = true;
+  holding = bar.isFocused();
+  request = "";
+  acted = false;
+  clearTimeout(idleTimer);
+  live?.close();
+  live = null;
+  numbers.clear();
+  shortcuts.reset();
+  watchEscape();
+  ui("busy", true);
+  status(tr("Connecting to {service}", { service: "OpenAI" }));
+  try {
+    const before = config;
+    const key = await voiceKey(
+      before,
+      safeStorage,
+      () => providerEnv.OPENAI_API_KEY,
+      (updated) => {
+        if (call === current && !current.closed && before === config)
+          write(updated);
+      },
+    );
+    if (call !== current || current.closed) return;
+    if (live) throw Error(callError);
+    connect(current, key);
+    if (!(await current.gate.promise) || call !== current) return;
+    busy = false;
+    ui("busy", false);
+    presence?.setToolTip(listeningTip());
+    return {
+      capture: false,
+      rate: 24000,
+      call: id,
+      model: current.model,
+      control: current.control,
+      minutes: current.minutes,
+    };
+  } catch {
+    current.end(callError);
+  }
+});
+ipcMain.on("played", (event, id, serial, ms) => {
+  if (fromBar(event) && call && id === call.id) call.progress(serial, ms);
+});
 function settings() {
   if (waylandOnly)
     return {
@@ -622,6 +800,7 @@ function settings() {
   return {
     version: app.getVersion(),
     packaged: app.isPackaged,
+    openaiVoice: voiceOptions(),
     automaticUpdates: config.automaticUpdates !== false,
     updatesItself: updates.installs(),
     updateProgress,
@@ -668,14 +847,11 @@ function settings() {
 }
 // The optional runtime lives beside the packaged app, never in the profile.
 // A device or language without this bundle keeps its existing voice path.
-const { FluidEngine } = require("./fluid-engine");
+const { bundledFluid } = require("./fluid-engine");
 const { FluidInput, acceptsFluid, tooLong } = require("./fluid-input");
-const fluidPath =
-  windows && app.isPackaged && process.resourcesPath
-    ? path.join(process.resourcesPath, "fluid")
-    : null;
-const fluid =
-  fluidPath && fs.existsSync(fluidPath) ? new FluidEngine(fluidPath) : null;
+const fluid = windows
+  ? bundledFluid(app.isPackaged && process.resourcesPath)
+  : null;
 let dictation,
   draftId,
   voiceSequence = 0;
@@ -776,6 +952,7 @@ const ours = (event) => setup?.owns(event) || fromBar(event);
 function handle(name, fn) {
   setupHandler(name, (event, ...args) => {
     if (!ours(event)) throw Error("Unknown window.");
+    if (call) throw Error("Voice settings unavailable.");
     return fn(...args);
   });
 }
@@ -1244,6 +1421,10 @@ const sharing = createShare(async () => {
     : null;
 });
 function cancel(replacingLabel = false) {
+  if (call) {
+    sharing.end();
+    ui("releaseDisplay");
+  }
   // Whisper interrupts at speech onset, before we know the next command.
   guard.reset(numbers.active);
   disarm();
@@ -1252,7 +1433,10 @@ function cancel(replacingLabel = false) {
   if (!numbers.active) clearOverlay(replacingLabel);
 }
 function stop(message = "") {
+  gesture = undefined;
   clearDictation();
+  call?.close();
+  call = undefined;
   numbers.clear();
   shortcuts.reset();
   clearTimeout(idleTimer);
@@ -1273,6 +1457,10 @@ function stop(message = "") {
   if (message) problem(message);
 }
 function listeningTip() {
+  if (call)
+    return call.control
+      ? tr("Opensky · Sharing screen and microphone")
+      : tr("OpenAI voice");
   return liveModels[provider()] || provider() === "minicpm"
     ? tr("Opensky · Sharing screen and microphone")
     : tr("Opensky · Listening");
@@ -1293,7 +1481,7 @@ function finish(message, kind = "done") {
   busy = false;
   end(kind, message);
   ui("busy", false);
-  if (dictation && voice) ui("releaseDisplay");
+  if ((dictation || call) && voice) ui("releaseDisplay");
   if (!voice) {
     if (!numbers.active) globalShortcut.unregister("Escape");
     ui("release");
@@ -1383,7 +1571,12 @@ async function capture() {
 }
 // A protected bar and pointer stay visible throughout the task.
 // Check both windows even for background frames and cropped pictures.
+function screenAllowed() {
+  if (call) return call.canShare;
+  return draftId === undefined && (!dictation || dictation.mode === "tap");
+}
 function media(kind, arg) {
+  if (!screenAllowed()) return Promise.reject(Error("Cancelled"));
   // Recordings stay local. Keep their timer and Stop button available even
   // on older Windows versions that cannot exclude a transparent window.
   if (!windows || kind === "record") return takeMedia(kind, arg);
@@ -1920,9 +2113,9 @@ let chosen = "";
 function configured() {
   return Boolean(config.provider || availableKey(config, providerEnv));
 }
-function connect() {
+function connect(spoken, projectKey) {
   if (waylandOnly) throw Error(tr(localOnlyMessage));
-  if (!configured())
+  if (!spoken && !configured())
     throw Error(
       tr(
         "Choose a connection in Settings and save before sharing your screen.",
@@ -1930,15 +2123,15 @@ function connect() {
     );
   clearTimeout(idleTimer);
   if (live) return live;
-  const mode = provider();
-  const key = apiKey();
+  const mode = spoken ? "api" : provider();
+  const key = spoken ? projectKey : apiKey();
   if (slots[mode] && mode !== "custom" && !key)
     throw Error("Check your " + serviceName(mode) + " API key.");
   const Client = {
     chatgpt: Subscription,
     openai: OpenAI,
     google: Google,
-    api: Live,
+    api: spoken?.model === liveModel ? Duplex : Live,
     gemini: Gemini,
     routerlive: Gemini,
     here: LocalVision,
@@ -1965,7 +2158,8 @@ function connect() {
     prepare,
     tr: trace,
     provider: mode,
-    model: modelSettings(config, providerEnv)[mode],
+    spoken,
+    model: spoken?.model ?? modelSettings(config, providerEnv)[mode],
     ...(mode === "custom" ? { baseUrl: config.customBaseUrl } : {}),
     ...(mode === "here" ? { server: () => onDevice.start() } : {}),
     speed: config.speed,
@@ -1976,9 +2170,11 @@ function connect() {
     audioEnabled: !!config.routerAudio,
     localVoice: mode === "chatgpt" && !!config.localVoice,
     language: languageCode(config.language),
-    preferences: [languageInstructions(config.language), config.preferences]
-      .filter(Boolean)
-      .join("\n"),
+    preferences: spoken
+      ? ""
+      : [languageInstructions(config.language), config.preferences]
+          .filter(Boolean)
+          .join("\n"),
     cancel,
     shortcuts,
     workflow: (text) => {
@@ -1987,7 +2183,7 @@ function connect() {
       return isWorkflow(text) ? runWorkflow(text, true) : undefined;
     },
     observe: (frame, share = true) =>
-      guard.observe(frame, share && config.shareControls === true),
+      guard.observe(frame, !spoken && share && config.shareControls === true),
     point: (text) => guard.point(text, config.language),
     partial: (text) => ui("partial", text),
     numbers: (text) => {
@@ -1995,31 +2191,42 @@ function connect() {
       if (command !== undefined) return navigate(command);
       numbers.clear();
     },
-    act: (steps, localOnly) =>
-      act(steps, !!localOnly && !steps.some((s) => needsReview(s))),
+    act: (steps, localOnly) => {
+      if (spoken && (call !== spoken || !spoken.canShare || reviewing()))
+        throw Error(callError);
+      return act(
+        steps,
+        !spoken && !!localOnly && !steps.some((s) => needsReview(s)),
+      );
+    },
     // After doing something, a few words are enough. An answer stays open.
     done: (message) =>
-      message.startsWith("Paused · ")
-        ? stop(message)
-        : finish(
-            tr(message),
-            acted && message.length <= 48 && !/[\n?]/.test(message)
-              ? "done"
-              : "reply",
-          ),
+      spoken
+        ? call === spoken && finish("", "spoken")
+        : message.startsWith("Paused · ")
+          ? stop(message)
+          : finish(
+              tr(message),
+              acted && message.length <= 48 && !/[\n?]/.test(message)
+                ? "done"
+                : "reply",
+            ),
     missed: () => finish(tr("Didn’t catch that. Try again?"), "missed"),
     preview: () => visibility?.restore(),
-    error: stop,
+    error: spoken ? (message) => spoken.end(voiceProblem(message)) : stop,
     status: (text) => {
+      if (spoken && (spoken.closed || call !== spoken)) return;
       // They started to speak. A pause in the sentence no longer hides the bar,
       // so give the keyboard back now, well before anything is sent.
-      if (text === "Listening…") handBack();
+      if (text === "Listening…" && !spoken) handBack();
       busy = true;
       ui("busy", true);
       watchEscape();
       progress(text);
     },
     frame: async (background = false, working = false) => {
+      if (spoken && (call !== spoken || !spoken.canShare || reviewing()))
+        throw Error(callError);
       const token = epoch;
       // Keep the sharing indicator and Stop button visible between commands.
       if (background !== true) prepare();
@@ -2080,6 +2287,13 @@ ipcMain.on("hide", (event) => {
 });
 ipcMain.on("audio", (event, bytes, id, tail = false) => {
   if (!fromBar(event)) return;
+  if (call) {
+    // Local audio and stale IPC from a previous call are never forwarded.
+    if (id !== call.id || !voice || tail || !call.audio(bytes, reviewing()))
+      return;
+    live?.audio(bytes);
+    return;
+  }
   // A stale local packet can never enter a trial, another session or an AI
   // audio path. While approval is open only the dedicated local answer runs.
   if (id !== undefined || dictation) {
@@ -2109,7 +2323,7 @@ ipcMain.on("audio", (event, bytes, id, tail = false) => {
   else live?.audio(bytes);
 });
 ipcMain.handle("voice", async (event, automatic = false, id) => {
-  if (!fromBar(event) || draftId !== undefined) return;
+  if (call || !fromBar(event) || draftId !== undefined) return;
   if (
     id !== undefined &&
     (!Number.isSafeInteger(id) ||
@@ -2345,13 +2559,18 @@ async function waitKeys(lifted, { signal, window, ...options }) {
     throw Error("Paused · The target changed. Ask again.");
 }
 ipcMain.on("command", (event, input, id) => {
-  if (!fromBar(event) || typeof input !== "string") return;
+  if (call || !fromBar(event) || typeof input !== "string") return;
   if (!input.trim()) return;
   const dictated = id !== undefined;
   if (dictated || draftId !== undefined) {
+    const approval = gesture;
+    gesture = undefined;
     if (
       !dictated ||
       id !== draftId ||
+      approval?.kind !== "draft" ||
+      approval.id !== id ||
+      performance.now() - approval.at >= 1500 ||
       !bar.isFocused() ||
       input.length > 4096 ||
       busy ||
@@ -2374,7 +2593,7 @@ ipcMain.on("command", (event, input, id) => {
 // Buttons in the bar only name a step. They never carry a request or approve.
 let confirmUpdate;
 ipcMain.on("next", (event, act) => {
-  if (!fromBar(event) || typeof act !== "string") return;
+  if (call || !fromBar(event) || typeof act !== "string") return;
   const answer = confirmUpdate;
   confirmUpdate = null;
   answer?.(act === "update");
@@ -2530,6 +2749,8 @@ function windowFor(file, options) {
 function cleanup() {
   hotkey?.released();
   clearDictation();
+  call?.close();
+  call = undefined;
   fluid?.close();
   numbers.clear();
   guard.reset();
@@ -2599,7 +2820,13 @@ else
     // Voice works with every model here. Keep the choice of anyone who made one.
     if (whisper) config = { localVoice: true, ...config };
     session.defaultSession.setDisplayMediaRequestHandler((req, callback) => {
-      if (waylandOnly || req.frame !== bar.webContents.mainFrame)
+      if (
+        waylandOnly ||
+        !bar ||
+        bar.isDestroyed() ||
+        req.frame !== bar.webContents.mainFrame ||
+        !screenAllowed()
+      )
         return callback(null);
       sharing.answer(callback);
     });
@@ -2637,7 +2864,13 @@ else
     const syncVisibility = () => ui("visible", bar.isVisible());
     bar.on("show", syncVisibility);
     bar.on("hide", syncVisibility);
+    bar.on("blur", () => {
+      gesture = undefined;
+    });
     bar.webContents.on("did-finish-load", syncVisibility);
+    bar.webContents.on("render-process-gone", () => {
+      if (call || dictation) stop();
+    });
     visibility = new Visibility(
       bar,
       windows ? () => driver.leftOut(bar.getNativeWindowHandle()) : undefined,

@@ -48,9 +48,9 @@ async function launch(directory) {
   );
 }
 
-// One active inference and at most one waiting request. An aborted preview
-// can finish on the worker, but cannot update the bar or delay another preview
-// in a queue. Only the matching, current request may consume a reply.
+// One active inference and at most one waiting request. Cancellation asks
+// ONNX Runtime to stop the obsolete run. Only its matching acknowledgement
+// may release the slot, so a late preview cannot overtake the final result.
 class FluidEngine {
   constructor(
     directory,
@@ -159,6 +159,17 @@ class FluidEngine {
     };
     const cancelled = () => {
       if (s.next === job) s.next = null;
+      if (s.active === job && s === this.session) {
+        // A zero-size header cancels this ID only. The worker must still
+        // acknowledge it before another request can use the inference slot.
+        const abort = Buffer.alloc(8);
+        abort.writeUInt32LE(job.id, 0);
+        try {
+          s.child.stdin.write(abort);
+        } catch {
+          this.close(s);
+        }
+      }
       job.reject(signal.reason);
     };
     signal.addEventListener("abort", cancelled, { once: true });
@@ -187,4 +198,11 @@ class FluidEngine {
     s.child?.kill();
   }
 }
-module.exports = { FluidEngine };
+function bundledFluid(resources) {
+  if (!resources) return null;
+  const directory = join(resources, "fluid");
+  return require("node:fs").existsSync(directory)
+    ? new FluidEngine(directory)
+    : null;
+}
+module.exports = { FluidEngine, bundledFluid };

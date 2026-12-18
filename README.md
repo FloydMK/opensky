@@ -4,6 +4,8 @@
 
 # The best open-source alternative to OpenAI Skydive
 
+> **Motion for Windows**  This branch includes the 0.9.2 fixes, a steadier toolbar on high-refresh displays, optional local Czech and English dictation with Fluid Speech Pro, and on-demand OpenAI voice sessions. [How to use and verify Motion](docs/motion-voice.md) · [Privacy and permissions](SECURITY.md#motion-voice-options-on-windows). The upstream downloads below do not contain this branch's additions.
+
 **Opensky is a free AI desktop agent for macOS, Windows and Linux.** Tell it what to do by voice or text. It can open apps, point to buttons, click, scroll and type across windows. Sign in with ChatGPT, use your own API key, or [keep everything on your computer](docs/local.md). Voice works as soon as you install it on Mac and Windows.
 
 **[Download Opensky](#download)** · [33-second demo](https://saadkamal.github.io/opensky/#demo) · [Quick start](#quick-start) · [Compare with Skydive](#opensky-vs-openai-skydive) · [FAQ](#frequently-asked-questions) · [74 languages](docs/languages/README.md)

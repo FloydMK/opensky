@@ -46,6 +46,7 @@ test("the bar cannot impersonate the approval panel or change IPC direction", ()
     "opensky:painted",
     "proposal",
     "binding",
+    "voiceGesture",
     "unknown",
   ]) {
     sky.send(channel, true);

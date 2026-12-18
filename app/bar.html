@@ -32,6 +32,13 @@
           Carry on
         </button>
         <button
+          id="talk"
+          class="rnd"
+          type="button"
+          aria-controls="settings"
+          hidden
+        ></button>
+        <button
           id="gear"
           type="button"
           aria-controls="settings"
@@ -55,6 +62,14 @@
           hidden
         ></button>
       </form>
+      <section id="call-panel" hidden>
+        <div class="call-details">
+          <span id="call-mode"></span>
+          <span id="time-left" role="timer"></span>
+          <button type="button" class="btn sec sm" id="call-mute"></button>
+        </div>
+        <div id="caption" role="region" tabindex="0" dir="auto"></div>
+      </section>
       <section id="dictation" hidden>
         <p id="provisional" dir="auto"></p>
         <textarea
@@ -101,6 +116,8 @@
     <script src="ai.js"></script>
     <script src="ui.js"></script>
     <script src="wave.js"></script>
+    <script src="voice-playback.js"></script>
+    <script src="voice-page.js"></script>
     <script src="bar.js"></script>
     <script src="settings.js"></script>
   </body>

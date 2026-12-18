@@ -35,12 +35,18 @@ test("a stale preview cannot displace the final result or a later session", asyn
   assert.equal(child.packets[0].readUInt32LE(4), 640);
   controller.abort();
   await assert.rejects(p, { name: "AbortError" });
+  assert.equal(child.packets.length, 2);
+  assert.equal(child.packets[1].length, 8);
+  assert.equal(child.packets[1].readUInt32LE(0), 1);
+  assert.equal(child.packets[1].readUInt32LE(4), 0);
   const final = engine.decode(Buffer.alloc(800), new AbortController().signal);
   await assert.rejects(
     engine.decode(Buffer.alloc(2), new AbortController().signal),
   );
   child.send({ id: 1, text: "Never show" });
-  assert.equal(child.packets.length, 2);
+  assert.equal(child.packets.length, 3);
+  assert.equal(child.packets[2].readUInt32LE(0), 2);
+  assert.equal(child.packets[2].readUInt32LE(4), 800);
   child.say('{"id":2,"text":"Žádné');
   child.say('   změny"}\n');
   assert.equal(await final, "Žádné změny");
@@ -52,6 +58,41 @@ test("a stale preview cannot displace the final result or a later session", asyn
   workers[1].send({ ready: true });
   await next;
   engine.close();
+});
+test("cancelling a waiting job cannot interrupt its active predecessor", async () => {
+  const { engine, workers } = fixture();
+  const running = engine.decode(
+    Buffer.alloc(640),
+    new AbortController().signal,
+  );
+  await tick();
+  const [child] = workers;
+  child.send({ ready: true });
+  const controller = new AbortController();
+  const pending = engine.decode(Buffer.alloc(640), controller.signal);
+  controller.abort();
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.equal(child.packets.length, 1);
+  child.send({ id: 1, text: "One" });
+  assert.equal(await running, "One");
+  engine.close();
+});
+test("a broken stop pipe retires the worker and rejects the queued recording", async () => {
+  const { engine, workers } = fixture();
+  const c = new AbortController();
+  const running = engine.decode(Buffer.alloc(640), c.signal);
+  await tick();
+  const [child] = workers;
+  child.send({ ready: true });
+  const next = engine.decode(Buffer.alloc(800), new AbortController().signal);
+  child.stdin.write = () => {
+    throw Error("broken pipe");
+  };
+  c.abort();
+  await assert.rejects(running);
+  await assert.rejects(next);
+  assert.ok(child.killed);
+  assert.equal(engine.session, null);
 });
 test("cancellation during verified model loading drops the queued clip", async () => {
   const { engine, workers } = fixture();

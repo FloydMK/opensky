@@ -18,6 +18,7 @@ const icons = {
     '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M8 15h8"/>',
   more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.5"/>',
   go: '<path d="m9.5 6 6 6-6 6"/>',
+  duplex: '<path d="M3 9v6m4.5-9v12M12 3v18m4.5-14v10M21 10v4"/>',
   mic: '<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
   back: '<path d="m14.5 6-6 6 6 6"/>',
   stop: '<rect x="7" y="7" width="10" height="10" rx="2.5" fill="currentColor" stroke="none"/>',

@@ -162,7 +162,9 @@ test("the editable final stays put until accepted, refuses repeat, and allows a 
   assert.equal(editor.value, "Nepiš <b>Nic</b>.");
   assert.equal(editor.hidden, false);
   editor.value = "Nepiš nic.";
-  const enter = { key: "Enter", preventDefault() {} };
+  const enter = { key: "Enter", isTrusted: true, preventDefault() {} };
+  editor.onkeydown({ ...enter, isTrusted: false });
+  get("send-transcript").onclick({ isTrusted: false });
   editor.onkeydown({ ...enter, isComposing: true });
   editor.onkeydown({ ...enter, repeat: true });
   editor.onkeydown({ ...enter, shiftKey: true });
@@ -176,6 +178,7 @@ test("the editable final stays put until accepted, refuses repeat, and allows a 
   assert.ok(editor.readOnly);
   await ui("submitted", { id: 12, accepted: false });
   assert.equal(editor.value, "Nepiš nic.");
+  assert.match(get("review-destination").textContent, /Not sent/);
   assert.ok(!editor.readOnly);
   editor.onkeydown(enter);
   await ui("submitted", { id: 12, accepted: true });

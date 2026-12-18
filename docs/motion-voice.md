@@ -10,6 +10,27 @@ The preview shows at most the most recent eight seconds and can change. On relea
 
 Stop, changing provider and turning voice off end capture. Under Settings → Voice, turn off Fluid Speech Pro to use Whisper. Live providers and custom speech servers retain their own voice paths. Switching to a cloud voice provider can send sound to that provider.
 
+## OpenAI voice on Windows
+
+Choose the voice button next to the microphone, or go to **Settings → Voice → OpenAI voice**. Opening the menu and saving a key do not start a call. A tap or hold on the global shortcut never selects a paid conversation. Existing providers that already receive audio keep their own behaviour.
+
+| Model in this menu | Best for | Access |
+| --- | --- | --- |
+| [GPT-Live 1.1](https://developers.openai.com/api/docs/models/gpt-live-1.1) | Natural conversation, overlapping speech and language switches | Voice only. No desktop, web search or delegated tasks. |
+| [GPT-Realtime 2.1](https://developers.openai.com/api/docs/models/gpt-realtime-2.1) | Talking through a task | Voice by default. Screen and actions require a separate choice for each call. |
+| [GPT-Realtime 2.1 mini](https://developers.openai.com/api/docs/models/gpt-realtime-2.1-mini) | Lower-cost conversation and short tasks | The same optional access as Realtime 2.1. |
+
+1. Use a project key with the minimum permissions required for the chosen model. Set a project budget and usage alerts in your OpenAI account. The dedicated key is encrypted for the signed-in Windows account using [Electron safeStorage](https://www.electronjs.org/docs/latest/api/safe-storage). The key cannot be read back from Settings. Removing it leaves any separate OpenAI connection or environment key in place. If there is no dedicated key, the menu indicates when an existing OpenAI key is available. Key validity and model access are checked by OpenAI at connection time.
+2. Select a model, Marin or Cedar, and a 5, 15 or 30 minute limit. Check the disclosure above Start. [API usage](https://developers.openai.com/api/docs/pricing) is billed separately from ChatGPT. Live is billed by connected time here. Realtime uses metered tokens, including any screen images. The on-device timer limits session length. It cannot guarantee a spending cap or an exact billing cut-off if the connection is lost.
+3. Press **Start conversation** for audio only. For desktop assistance, choose a Realtime model, turn on **Share screen and allow actions** and press **Start with screen access**. Hide sensitive content on the primary display first. The first screen request follows a locally detected voice signal and a completed utterance. Further images and tool results can be sent while the task runs. Clicks, typing, sensitive keys, recording and copying a screen region go through the normal review checks, even with reduced prompts in your main connection. Navigation such as scrolling may run without further confirmation. Check the target before approving.
+4. **Mute mic** disables the microphone track and substitutes silence. It allows playback to continue, and ongoing work and billing may continue. Press **Stop** or **Esc** to end the call. A failed connection requires a fresh start. The call ends after 90 seconds of silence or if the audio path stalls. Your usual provider and its review preferences stay in place.
+
+Audio passes through the main process to the fixed [OpenAI WebSocket endpoints](https://developers.openai.com/api/docs/guides/voice-websockets). Only the deliberately selected desktop mode can send screen context. Captions are temporary and can be inaccurate. Live can show both speakers. Realtime shows the AI response without invoking another transcription service. The app does not save call audio or captions. Check [OpenAI's API data controls](https://developers.openai.com/api/docs/guides/your-data) before discussing private material.
+
+### Verifying without cloud usage
+
+On Windows x64, run `node scripts/start.js scripts/check-voice.js` with the locked development dependencies. The test uses an isolated profile, dummy project key, fake provider sockets, a synthetic microphone source, and a canvas in place of the desktop. It exercises automatic voice, the editable review, typed changes, explicit submissions, speaker playback, mute, cancellation and reset. The rejected IPC requests exercise the confirmation checks. The legacy encryption compatibility check can print an Electron deprecation notice. This offline test does not establish access to a paid model or measure live service latency.
+
 ## Building the optional profile
 
 This is a machine-specific sidecar. A standalone source checkout does not contain model weights, a Python installation or Python wheels. The checked-in manifest pins each input, including the reviewed CPython 3.14 x64 executable and DLL under the system drive's Python314 directory. Recheck the manifest and rerun the tests following any runtime update. Do not downgrade a secure runtime to satisfy an old manifest.

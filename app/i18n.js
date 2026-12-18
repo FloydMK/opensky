@@ -1,4 +1,57 @@
 const korean = {
+  "Voice + screen + actions": "음성 + 화면 + 작업",
+  "Mute mic": "마이크 끄기",
+  "Unmute mic": "마이크 켜기",
+  "Time remaining": "남은 시간",
+  "Live captions": "실시간 자막",
+  "Enter sends. Shift + Enter adds a line. Esc discards.":
+    "Enter로 보내고 Shift + Enter로 줄을 바꾸세요. Esc로 삭제하세요.",
+  "Not sent. Try again.": "보내지 못했어요. 다시 시도하세요.",
+  "Sending…": "보내는 중…",
+  "Voice only": "음성만",
+  "Time limit": "시간 제한",
+  You: "나",
+  "OpenAI voice": "OpenAI 음성",
+  "Microphone muted": "마이크 꺼짐",
+  "Start conversation": "대화 시작",
+  "Share screen and allow actions": "화면 공유 및 작업 허용",
+  "Off for every new call. Confirm clicks, typing and sensitive shortcuts.":
+    "새 통화마다 꺼져 있어요. 클릭, 텍스트 입력 및 민감한 단축키를 확인하세요.",
+  "Voice and screen images go to OpenAI. API charges apply.":
+    "음성과 화면 이미지가 OpenAI로 전송돼요. API 요금이 부과돼요.",
+  "Only voice goes to OpenAI. API charges apply.":
+    "음성만 OpenAI로 전송돼요. API 요금이 부과돼요.",
+  "Start with screen access": "화면을 공유하며 시작",
+  "Talk naturally, even over one another. Billed by the minute.":
+    "말이 겹쳐도 자연스럽게 대화해요. 분당 요금이 부과돼요.",
+  "Voice and optional desktop help. Billed by usage.":
+    "음성 대화와 선택적 데스크톱 지원. 사용량에 따라 요금이 부과돼요.",
+  "Faster, lower-cost voice and desktop help.":
+    "더 빠르고 저렴한 음성 대화와 데스크톱 지원.",
+  "OpenAI API key": "OpenAI API 키",
+  "Encrypted on this PC": "이 PC에 암호화해 저장됨",
+  "Use your OpenAI connection": "현재 OpenAI 연결 사용",
+  "Add a project key": "프로젝트 키 추가",
+  "AI voice. Stops after 90 seconds of silence. Esc ends the call.":
+    "AI 음성이에요. 90초간 소리가 없으면 종료돼요. Esc로 통화를 끝내세요.",
+  "Save on this PC": "이 PC에 저장",
+  "Use a project key from OpenAI. API usage is billed separately from ChatGPT.":
+    "OpenAI 프로젝트 키를 사용하세요. API 요금은 ChatGPT와 별도로 청구돼요.",
+  "Windows encrypts the key for this account. It is used only for OpenAI voice calls.":
+    "Windows가 이 계정의 키를 암호화해요. 이 키는 OpenAI 음성 통화에만 사용돼요.",
+  "Remove voice key": "음성 키 삭제",
+  "OpenAI API keys": "OpenAI API 키 관리",
+  "Voice session ended.": "음성 세션이 종료됐어요.",
+  "Check project access to this voice model.":
+    "이 음성 모델에 대한 프로젝트 액세스를 확인하세요.",
+  "Couldn’t open this voice session. Check the key, model access and connection.":
+    "음성 세션을 열 수 없어요. 키, 모델 권한 및 연결을 확인하세요.",
+  "Voice stopped after 90 seconds of silence.":
+    "90초간 소리가 없어 종료했어요.",
+  "Voice stopped at the session limit.": "제한 시간에 도달해 종료했어요.",
+  "Voice settings unavailable.": "음성 설정을 사용할 수 없어요.",
+  "Use an OpenAI project key and unlock the Windows key store.":
+    "OpenAI 프로젝트 키를 사용하고 Windows 키 저장소 잠금을 해제하세요.",
   "Transcribing locally…": "이 기기에서 받아쓰는 중…",
   "Loading Fluid Speech Pro…": "Fluid Speech Pro 불러오는 중…",
   "Finalising locally…": "이 기기에서 마무리하는 중…",
@@ -798,6 +851,57 @@ const korean = {
 };
 
 const simplifiedChinese = {
+  "Voice + screen + actions": "语音、屏幕和操作",
+  "Mute mic": "关闭麦克风",
+  "Unmute mic": "开启麦克风",
+  "Time remaining": "剩余时间",
+  "Live captions": "实时字幕",
+  "Enter sends. Shift + Enter adds a line. Esc discards.":
+    "按 Enter 发送，Shift + Enter 换行，Esc 放弃。",
+  "Not sent. Try again.": "未发送，请重试。",
+  "Sending…": "正在发送…",
+  "Voice only": "仅语音",
+  "Time limit": "时长上限",
+  You: "你",
+  "OpenAI voice": "OpenAI 语音",
+  "Microphone muted": "麦克风已静音",
+  "Start conversation": "开始对话",
+  "Share screen and allow actions": "共享屏幕并允许操作",
+  "Off for every new call. Confirm clicks, typing and sensitive shortcuts.":
+    "每次新通话时默认关闭。点击、输入文字和敏感快捷键需要确认。",
+  "Voice and screen images go to OpenAI. API charges apply.":
+    "语音和屏幕截图将发送给 OpenAI。使用 API 需付费。",
+  "Only voice goes to OpenAI. API charges apply.":
+    "仅语音会发送给 OpenAI。使用 API 需付费。",
+  "Start with screen access": "开始并共享屏幕",
+  "Talk naturally, even over one another. Billed by the minute.":
+    "支持同时说话，自然交谈。按分钟计费。",
+  "Voice and optional desktop help. Billed by usage.":
+    "可选桌面协助的语音对话。按用量计费。",
+  "Faster, lower-cost voice and desktop help.": "更快、更省的语音和桌面协助。",
+  "OpenAI API key": "OpenAI API 密钥",
+  "Encrypted on this PC": "已在这台电脑上加密",
+  "Use your OpenAI connection": "使用现有 OpenAI 连接",
+  "Add a project key": "添加项目密钥",
+  "AI voice. Stops after 90 seconds of silence. Esc ends the call.":
+    "AI 语音。静音 90 秒后自动结束。按 Esc 挂断。",
+  "Save on this PC": "保存在这台电脑上",
+  "Use a project key from OpenAI. API usage is billed separately from ChatGPT.":
+    "请使用 OpenAI 项目密钥。API 与 ChatGPT 分开计费。",
+  "Windows encrypts the key for this account. It is used only for OpenAI voice calls.":
+    "Windows 为此账户加密密钥。仅用于 OpenAI 语音通话。",
+  "Remove voice key": "移除语音密钥",
+  "OpenAI API keys": "管理 OpenAI API 密钥",
+  "Voice session ended.": "语音会话已结束。",
+  "Check project access to this voice model.":
+    "请检查项目是否有权使用此语音模型。",
+  "Couldn’t open this voice session. Check the key, model access and connection.":
+    "无法建立语音会话。请检查密钥、模型权限和连接。",
+  "Voice stopped after 90 seconds of silence.": "已静音 90 秒，语音已停止。",
+  "Voice stopped at the session limit.": "已达到时长上限，语音已停止。",
+  "Voice settings unavailable.": "语音设置不可用。",
+  "Use an OpenAI project key and unlock the Windows key store.":
+    "请使用 OpenAI 项目密钥并解锁 Windows 密钥存储。",
   "Transcribing locally…": "正在本地转写…",
   "Loading Fluid Speech Pro…": "正在加载 Fluid Speech Pro…",
   "Finalising locally…": "正在本地校对…",
@@ -1602,6 +1706,57 @@ const simplifiedChinese = {
 };
 
 const traditionalChinese = {
+  "Voice + screen + actions": "語音、螢幕和操作",
+  "Mute mic": "關閉麥克風",
+  "Unmute mic": "開啟麥克風",
+  "Time remaining": "剩餘時間",
+  "Live captions": "即時字幕",
+  "Enter sends. Shift + Enter adds a line. Esc discards.":
+    "按 Enter 傳送，Shift + Enter 換行，Esc 捨棄。",
+  "Not sent. Try again.": "未傳送，請重試。",
+  "Sending…": "正在傳送…",
+  "Voice only": "僅語音",
+  "Time limit": "時間上限",
+  You: "你",
+  "OpenAI voice": "OpenAI 語音",
+  "Microphone muted": "麥克風已靜音",
+  "Start conversation": "開始對話",
+  "Share screen and allow actions": "分享螢幕並允許操作",
+  "Off for every new call. Confirm clicks, typing and sensitive shortcuts.":
+    "每次新通話時預設關閉。點按、輸入文字和敏感快捷鍵需要確認。",
+  "Voice and screen images go to OpenAI. API charges apply.":
+    "語音和螢幕截圖會傳送給 OpenAI。使用 API 需付費。",
+  "Only voice goes to OpenAI. API charges apply.":
+    "只有語音會傳送給 OpenAI。使用 API 需付費。",
+  "Start with screen access": "開始並分享螢幕",
+  "Talk naturally, even over one another. Billed by the minute.":
+    "支援同時說話，自然交談。按分鐘計費。",
+  "Voice and optional desktop help. Billed by usage.":
+    "可選擇桌面協助的語音對話。按用量計費。",
+  "Faster, lower-cost voice and desktop help.": "更快、更省的語音和桌面協助。",
+  "OpenAI API key": "OpenAI API 金鑰",
+  "Encrypted on this PC": "已在這部電腦上加密",
+  "Use your OpenAI connection": "使用現有 OpenAI 連線",
+  "Add a project key": "新增專案金鑰",
+  "AI voice. Stops after 90 seconds of silence. Esc ends the call.":
+    "AI 語音。靜音 90 秒後自動結束。按 Esc 掛斷。",
+  "Save on this PC": "儲存在這部電腦上",
+  "Use a project key from OpenAI. API usage is billed separately from ChatGPT.":
+    "請使用 OpenAI 專案金鑰。API 與 ChatGPT 分開計費。",
+  "Windows encrypts the key for this account. It is used only for OpenAI voice calls.":
+    "Windows 會為此帳戶加密金鑰。僅用於 OpenAI 語音通話。",
+  "Remove voice key": "移除語音金鑰",
+  "OpenAI API keys": "管理 OpenAI API 金鑰",
+  "Voice session ended.": "語音工作階段已結束。",
+  "Check project access to this voice model.":
+    "請檢查專案是否有權使用此語音模型。",
+  "Couldn’t open this voice session. Check the key, model access and connection.":
+    "無法建立語音工作階段。請檢查金鑰、模型權限和連線。",
+  "Voice stopped after 90 seconds of silence.": "已靜音 90 秒，語音已停止。",
+  "Voice stopped at the session limit.": "已達時間上限，語音已停止。",
+  "Voice settings unavailable.": "語音設定無法使用。",
+  "Use an OpenAI project key and unlock the Windows key store.":
+    "請使用 OpenAI 專案金鑰並解鎖 Windows 金鑰存放區。",
   "Transcribing locally…": "正在本機轉錄…",
   "Loading Fluid Speech Pro…": "正在載入 Fluid Speech Pro…",
   "Finalising locally…": "正在本機校對…",

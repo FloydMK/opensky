@@ -36,6 +36,10 @@ let size = { width: 240, height: 42 },
   shrink;
 const measure = document.createElement("canvas").getContext("2d");
 function wantedWidth() {
+  if (conversation || panel.classList.contains("voice-settings"))
+    return Math.min(428, screen.availWidth || 428);
+  if (!$("talk").hidden && (mode === "idle" || !said))
+    return prefs?.steadyBar || over ? 292 : 260;
   if (!$("dictation").hidden) return Math.min(452, screen.availWidth || 452);
   if (reading) return Math.min(464, screen.availWidth || 464);
   if (!$("sheet").hidden || !$("settings").hidden) return 352;
@@ -112,6 +116,111 @@ function actionIcon(button, name, label) {
 // Only these transitions affect the controls and the width of the bar.
 const inputState = () =>
   !input.value ? "empty" : input.value.trim() ? "typed" : "space";
+let conversation;
+function startCall(session) {
+  const c = (conversation = {
+    ...session,
+    started: performance.now(),
+    muted: false,
+  });
+  const clock = () => {
+    if (conversation !== c) return;
+    const s = Math.max(
+      0,
+      c.minutes * 60 - Math.floor((performance.now() - c.started) / 1000),
+    );
+    $("time-left").textContent =
+      Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  };
+  clock();
+  c.timer = setInterval(clock, 1000);
+  $("call-mode").textContent = c.control
+    ? tr("Voice + screen + actions")
+    : tr("Voice only");
+  $("call-mode").classList.toggle("shared", c.control);
+  $("call-mute").textContent = tr("Mute mic");
+  $("call-mute").dataset.muted = "false";
+  $("call-mute").disabled = true;
+  $("caption").textContent = tr("Starting voice…");
+  $("time-left").title = tr("Time remaining");
+  $("time-left").setAttribute("aria-label", tr("Time remaining"));
+  $("caption").setAttribute("aria-label", tr("Live captions"));
+  $("call-panel").hidden = false;
+}
+function endCall() {
+  if (!conversation) return;
+  clearInterval(conversation.timer);
+  conversation.player?.clear();
+  conversation = undefined;
+  $("call-panel").hidden = true;
+  $("caption").textContent = "";
+}
+function callEvent(name, data) {
+  const c = conversation;
+  if (!c || data.id !== c.call) return;
+  if (name === "hush") {
+    c.player?.clear();
+    return;
+  }
+  if (name === "speaker") {
+    if (!context || !audioReady) return;
+    c.player ??= new VoicePlayback(context, (serial, ms) =>
+      sky.send("played", c.call, serial, ms),
+    );
+    try {
+      c.player.play(data.bytes, data.serial);
+    } catch {
+      sky.send("stop", "playback");
+      reset();
+    }
+    return;
+  }
+  if (name === "caption") {
+    const area = $("caption");
+    // GPT-Live can speak and listen at the same time. Keep both lines alive.
+    // Append to text nodes so a manual scroll or selection survives new words.
+    const follow =
+      area.scrollHeight - area.clientHeight - area.scrollTop < 12 &&
+      (getSelection()?.isCollapsed ?? true);
+    if (!c.lines) {
+      c.lines = new Map();
+      area.replaceChildren();
+    }
+    const at = performance.now();
+    let line = c.lines.get(data.who);
+    if (
+      !line?.node.isConnected ||
+      line.turn !== data.turn ||
+      at - line.at > 1800 ||
+      line.value.length > 640
+    ) {
+      const value = document.createTextNode("");
+      const label = h(
+        "span",
+        null,
+        (data.who === "you" ? tr("You") : "AI") + "  ·  ",
+      );
+      const node = h("div", { dir: "auto" }, label, value);
+      area.append(node);
+      line = { node, value, turn: data.turn };
+      c.lines.set(data.who, line);
+      while (area.childElementCount > 12) area.firstElementChild.remove();
+    }
+    line.at = at;
+    line.value.appendData(data.text.slice(-2000));
+    if (follow) area.scrollTop = area.scrollHeight;
+  }
+}
+$("talk").onclick = () => sky.send("voiceMenu");
+$("call-mute").onclick = () => {
+  const c = conversation;
+  if (!c || !stream) return;
+  c.muted = !c.muted;
+  for (const track of stream.getAudioTracks()) track.enabled = !c.muted;
+  $("call-mute").dataset.muted = String(c.muted);
+  $("call-mute").textContent = c.muted ? tr("Unmute mic") : tr("Mute mic");
+  refresh();
+};
 let paintedInput;
 // A provisional line is display-only. The editable result has its own form
 // controls and is never copied into the command field or sent on key repeat.
@@ -175,13 +284,13 @@ function localEvent({ id, phase, text }) {
     local.held = true;
     waiting = false;
     $("duration").textContent = "0:00";
-    show("listening", tr("Release to review"));
+    show("listening", "Fluid  ·  " + tr("Release to review"));
     closeSheet();
   }
   if (phase === "preview" && mode === "listening") {
     local.preview = text;
     waiting = false;
-    if (!local.held) said = tr("Voice preview");
+    if (!local.held) said = "Fluid  ·  " + tr("Voice preview");
     closeSheet();
   }
   refresh();
@@ -190,29 +299,52 @@ function reviewTranscript({ id, text }) {
   reviewId = id;
   editor.value = text;
   editor.setAttribute("aria-label", tr("Review transcript"));
-  $("review-destination").textContent = tr("Ask {service}", {
-    service: tr(serviceName(prefs.provider)),
-  });
-  $("send-transcript").replaceChildren(tr("Send"), h("kbd", null, "Enter"));
-  $("send-transcript").disabled = !text.trim();
-  $("discard-transcript").replaceChildren(tr("Discard"), h("kbd", null, "Esc"));
-  show("draft", tr("Review transcript"));
+  editor.setAttribute(
+    "aria-description",
+    tr("Enter sends. Shift + Enter adds a line. Esc discards."),
+  );
+  draftButtons();
+  show("draft", "Fluid  ·  " + tr("Review transcript"));
   editor.focus();
   editor.setSelectionRange?.(text.length, text.length);
 }
 let sendingDraft = false;
-function submitTranscript() {
-  if (mode !== "draft" || sendingDraft || !reviewId || !editor.value.trim())
+function draftButtons(retry = false) {
+  const target = tr("Ask {service}", {
+    service: tr(serviceName(prefs.provider)),
+  });
+  $("review-destination").textContent = retry
+    ? target + "  ·  " + tr("Not sent. Try again.")
+    : target;
+  $("send-transcript").replaceChildren(
+    sendingDraft ? tr("Sending…") : tr("Send"),
+    h("kbd", null, "Enter"),
+  );
+  $("send-transcript").disabled = sendingDraft || !editor.value.trim();
+  $("discard-transcript").replaceChildren(
+    sendingDraft ? tr("Stop") : tr("Discard"),
+    h("kbd", null, "Esc"),
+  );
+}
+function submitTranscript(event) {
+  if (
+    !event?.isTrusted ||
+    mode !== "draft" ||
+    sendingDraft ||
+    !reviewId ||
+    !editor.value.trim()
+  )
     return;
-  sendingDraft = editor.readOnly = $("send-transcript").disabled = true;
+  sendingDraft = editor.readOnly = true;
+  draftButtons();
   sky.send("command", editor.value, reviewId);
 }
 function submitted({ id, accepted }) {
   if (mode !== "draft" || id !== reviewId || !sendingDraft) return;
-  sendingDraft = editor.readOnly = $("send-transcript").disabled = false;
+  sendingDraft = editor.readOnly = false;
   if (!accepted) {
-    $("review-destination").textContent = tr("Try again");
-    announce(tr("Try again"));
+    draftButtons(true);
+    announce(tr("Not sent. Try again."));
     editor.focus();
     return;
   }
@@ -233,7 +365,7 @@ editor.oninput = () => {
 editor.onkeydown = (e) => {
   if (e.isComposing || e.key !== "Enter" || e.shiftKey) return;
   e.preventDefault();
-  if (!e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey) submitTranscript();
+  if (!e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey) submitTranscript(e);
 };
 $("send-transcript").onclick = submitTranscript;
 $("discard-transcript").onclick = discardTranscript;
@@ -248,15 +380,35 @@ function refresh() {
     idle && (prefs?.steadyBar || over || typed || !$("settings").hidden),
   );
   panel.classList.toggle("steady", !!prefs?.steadyBar);
+  $("talk").hidden =
+    !prefs?.openaiVoice ||
+    conversation ||
+    !!input.value ||
+    busy ||
+    !$("settings").hidden ||
+    !$("sheet").hidden ||
+    !(
+      idle ||
+      (mode === "listening" && !said && localVoice && !localVoice.held)
+    );
+  if (!$("talk").hidden) actionIcon($("talk"), "duplex", tr("OpenAI voice"));
   panel.classList.toggle("listening", mode === "listening");
-  panel.classList.toggle("heard", mode === "listening" && !!said);
+  panel.classList.toggle(
+    "heard",
+    mode === "listening" && (!!said || !!conversation),
+  );
   input.hidden = !idle;
   input.placeholder =
     !$("sheet").hidden && $("sheet").dataset.kind === "reply"
       ? tr("Ask a follow-up…")
       : hint || tr("Ask Opensky…");
-  $("words").hidden = idle || (mode === "listening" && !said);
-  $("words").textContent = said;
+  $("words").hidden = idle || (mode === "listening" && !said && !conversation);
+  $("words").textContent =
+    conversation && mode === "listening"
+      ? conversation.muted
+        ? tr("Microphone muted")
+        : callModelName(conversation.model)
+      : said;
   $("rec").hidden = !recording;
   $("wave").hidden = mode !== "listening";
   $("gear").hidden = !idle || !!prefs?.wayland;
@@ -563,6 +715,7 @@ function fail(e) {
   });
 }
 function finish({ kind, text, notice: problem }) {
+  if (kind === "spoken" && conversation) return show("listening");
   clearTimeout(startErrorTimer);
   if (kind === "notice") return notice(problem);
   if (kind === "paused") return show("paused", text);
@@ -644,6 +797,7 @@ function releaseDisplay() {
 }
 function reset() {
   opened = false;
+  endCall();
   hideTranscript();
   release();
   clearTimeout(audioTimer);
@@ -655,18 +809,21 @@ function reset() {
   if (!["idle", "done", "paused"].includes(mode)) show("idle");
   refresh();
 }
-async function startVoice(automatic, id) {
+async function startVoice(automatic, id, options) {
   const v = version;
   // Register before IPC. A release can overtake a delayed invoke response.
   if (id) localVoice = { id, blocks: 0 };
-  const session = await (id
-    ? sky.invoke("voice", automatic, id)
-    : sky.invoke("voice", automatic));
+  const session = await (options
+    ? sky.invoke("conversation", options)
+    : id
+      ? sky.invoke("voice", automatic, id)
+      : sky.invoke("voice", automatic));
   if (v !== version || !session) {
     if (id) sky.send("declineVoice", id);
     if (v === version && id && localVoice?.id === id) hideTranscript();
     return;
   }
+  if (session.call) startCall(session);
   voice = true;
   if (session.dictation && !id)
     localVoice = { id: session.dictation, blocks: 0 };
@@ -724,6 +881,10 @@ async function startVoice(automatic, id) {
     lastBlock = performance.now();
     if (!audioReady) {
       audioReady = true;
+      if (conversation) {
+        $("call-mute").disabled = false;
+        $("caption").textContent = tr("Listening…");
+      }
       refresh();
     }
     if (!local?.sealing) wave.set(loudness(data));
@@ -732,7 +893,13 @@ async function startVoice(automatic, id) {
         $("duration").textContent =
           "0:" + String(local.blocks / 50).padStart(2, "0");
       sky.send("audio", data, local.id);
-    } else sky.send("audio", data);
+    } else if (conversation)
+      sky.send(
+        "audio",
+        conversation.muted ? new ArrayBuffer(data.byteLength) : data,
+        conversation.call,
+      );
+    else sky.send("audio", data);
   };
   context
     .createMediaStreamSource(stream)
@@ -743,7 +910,8 @@ async function startVoice(automatic, id) {
 }
 $("command").onsubmit = async (e) => {
   e.preventDefault();
-  if (reviewId || localVoice?.sealing || localVoice?.held) return;
+  if (conversation || reviewId || localVoice?.sealing || localVoice?.held)
+    return;
   if (input.value.trim()) {
     clearTimeout(startErrorTimer);
     closeSheet();
@@ -760,13 +928,13 @@ let starting;
 // Stop clears the bar before a startup error shows. Only a new message or
 // request may replace that error.
 let startErrorTimer;
-async function beginVoice(automatic = false, id) {
+async function beginVoice(automatic = false, id, options) {
   if (starting === version) return;
   clearTimeout(startErrorTimer);
   if ($("sheet").dataset.kind === "offer") closeSheet();
   const requested = (starting = version);
   try {
-    await startVoice(automatic, id);
+    await startVoice(automatic, id, options);
   } catch (e) {
     // Stop can close the AudioContext while addModule is still loading.
     // A cancelled start must never shut down the next recording.
@@ -808,7 +976,8 @@ async function listenOnOpen() {
 }
 // Typing instead of speaking goes into the bar and stops listening.
 function typeInstead(e) {
-  if (localVoice?.held || localVoice?.sealing || reviewId) return;
+  if (conversation || localVoice?.held || localVoice?.sealing || reviewId)
+    return;
   const paused = mode === "paused";
   if (!waiting && !paused && !(mode === "listening" && !said)) return;
   if (e.metaKey || e.ctrlKey || e.altKey || [...e.key].length !== 1) return;
@@ -1003,6 +1172,11 @@ sky.on("ui", async (name, data) => {
     case "focus":
       if (mode === "draft") editor.focus();
       else if ($("settings").hidden) input.focus();
+      break;
+    case "speaker":
+    case "hush":
+    case "caption":
+      callEvent(name, data);
       break;
     case "dictation":
       localEvent(data);

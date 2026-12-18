@@ -353,6 +353,8 @@ const pages = {
       tip(tr("Your current AI stays connected until the new one works.")),
     ];
   },
+  conversation: () => voicePage(),
+  voiceKey: () => keyPage(),
   voice() {
     return [
       toggles(
@@ -374,6 +376,8 @@ const pages = {
           attempt((on) => set("autoListen", on)),
         ),
       hearing(),
+      prefs.openaiVoice &&
+        section("conversation", tr("OpenAI voice"), "GPT-Live · GPT-Realtime"),
       prefs.voice &&
         prefs.fluidAvailable &&
         toggles(
@@ -657,6 +661,8 @@ const titles = {
   models: ["More models", "ai"],
   switch: ["Switch AI", "ai"],
   voice: ["Voice", "main"],
+  conversation: ["OpenAI voice", "voice"],
+  voiceKey: ["OpenAI API key", "conversation"],
   language: ["Language", "voice"],
   ask: ["Ask before", "main"],
   access: ["Access", "main"],
@@ -791,6 +797,10 @@ function go(next) {
   const [title, back] = titles[next] || [];
   if (back === from) positions.set(from, settings.scrollTop);
   page = next;
+  panel.classList.toggle(
+    "voice-settings",
+    next === "conversation" || next === "voiceKey",
+  );
   draw1(title, back, pages[next]());
   const opener = settings.querySelector(`[data-page="${from}"]`);
   settings.scrollTop = opener ? (positions.get(next) ?? 0) : 0;
@@ -815,6 +825,7 @@ function closeSettings() {
   if (recording) sky.invoke("shortcut", "cancel");
   stopRecording();
   $("settings").hidden = true;
+  panel.classList.toggle("voice-settings", false);
   $("settings").replaceChildren();
   panel.classList.remove("paged");
   page = "";
@@ -835,7 +846,9 @@ function applyPrefs(next) {
   if (
     !page ||
     recording ||
-    ["instructions", "models", "language"].includes(page)
+    ["conversation", "voiceKey", "instructions", "models", "language"].includes(
+      page,
+    )
   )
     return;
   const top = $("settings").scrollTop;

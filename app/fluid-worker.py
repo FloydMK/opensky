@@ -66,21 +66,58 @@ def serve(root, profile):
         "nemo-conformer-tdt", path=str(root / "model"), quantization="int8",
         providers=["CPUExecutionProvider"], sess_options=options,
     )
+    # A single inference thread keeps the input pipe responsive to cancellation.
+    # onnx-asr 0.13 does not pass RunOptions through its public adapter. Bind
+    # only these two pinned session instances, never ONNX Runtime globally.
+    from concurrent.futures import ThreadPoolExecutor
+
+    def attach(session):
+        run = session.run
+
+        def scoped_run(outputs, feeds):
+            return run(outputs, feeds, run_options=options_for_job)
+
+        session.run = scoped_run
+
+    attach(model.asr._encoder)
+    attach(model.asr._decoder_joint)
+
+    def decode(ident, pcm, run):
+        try:
+            audio = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
+            text = model.recognize(audio, sample_rate=16000)
+            if not isinstance(text, str) or len(text) > 4096:
+                raise ValueError("Invalid transcript")
+        except Exception:
+            if not run.terminate:
+                # The parent rejects any invalid reply and retires this worker.
+                send({"error": True})
+                return
+            text = ""
+        send({"id": ident, "text": text})
+
     send({"ready": True})
     stream = sys.stdin.buffer
-    while header := stream.read(8):
-        ident, size = struct.unpack("<II", header)
-        if not ident or size % 2 or not 0 < size <= 30 * 32000:
-            raise ValueError("Invalid audio size")
-        pcm = stream.read(size)
-        if len(pcm) != size:
-            raise ValueError("Incomplete audio")
-        audio = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
-        text = model.recognize(audio, sample_rate=16000)
-        if not isinstance(text, str) or len(text) > 4096:
-            raise ValueError("Invalid transcript")
-        send({"id": ident, "text": text})
-        del pcm, audio, text
+    active = None
+    with ThreadPoolExecutor(max_workers=1) as inference:
+        while header := stream.read(8):
+            ident, size = struct.unpack("<II", header)
+            if not ident or size % 2 or size > 30 * 32000:
+                raise ValueError("Invalid audio size")
+            if size == 0:
+                if active and ident == active_id:
+                    options_for_job.terminate = True
+                continue
+            if active:
+                # The main process sends the next request only after a reply.
+                active.result()
+            pcm = stream.read(size)
+            if len(pcm) != size:
+                raise ValueError("Incomplete audio")
+            active_id = ident
+            options_for_job = ort.RunOptions()
+            active = inference.submit(decode, ident, pcm, options_for_job)
+            del pcm
 
 
 if __name__ == "__main__":
