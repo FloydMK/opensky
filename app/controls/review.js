@@ -11,7 +11,7 @@ const { everywhere } = require("../visibility");
 
 // Compare the same patch of the proposed and current view. This catches a
 // moving target even when the app offers no usable accessibility metadata.
-function region(frame, step, marker) {
+function region(frame, step, marker, item) {
   const image = nativeImage.createFromDataURL(frame);
   const { width, height } = image.getSize();
   if (!width || !height) throw Error("Cannot check the current screen.");
@@ -29,6 +29,11 @@ function region(frame, step, marker) {
   if (marker) {
     marker.x = Math.min(width - 1, Math.round((step.x * width) / 1000)) - x;
     marker.y = Math.min(height - 1, Math.round((step.y * height) / 1000)) - y;
+    // The full frame has already been decoded for the crop.
+    if (item) {
+      marker.w = (item.w * width) / 1000 || 0;
+      marker.h = (item.h * height) / 1000 || 0;
+    }
   }
   return image.crop({ x, y, width: w, height: h });
 }
@@ -43,6 +48,7 @@ function patchMatches(old, current, step) {
   const first = a.toBitmap(),
     second = b.toBitmap();
   if (!first.length || first.length !== second.length) return false;
+  if (first.equals(second)) return true;
   // Ignore small JPEG fluctuations and a blinking caret, not a new button.
   let different = 0;
   const limit = Math.min(320, Math.ceil((first.length / 4) * 0.003));
@@ -64,19 +70,13 @@ let pending,
 const shortcut = "CommandOrControl+Shift+Enter";
 const width = 352;
 const wait = 24000;
-// A click that was already on its way shouldn't answer a new question.
+// Input already on its way shouldn't answer a new question.
 const settle = 400;
 
 function pictureOf(step, frame, item) {
   if (step.action.includes("click")) {
     const marker = {};
-    const picture = region(frame, step, marker).toDataURL();
-    // Ring the whole control when its size is known.
-    if (item) {
-      const size = nativeImage.createFromDataURL(frame).getSize();
-      marker.w = (item.w * size.width) / 1000 || 0;
-      marker.h = (item.h * size.height) / 1000 || 0;
-    }
+    const picture = region(frame, step, marker, item).toDataURL();
     return { picture, marker };
   }
   if (step.action !== "copy_region") return {};
@@ -158,14 +158,21 @@ function approve(
       !panel.isDestroyed() &&
       event.sender === panel.webContents &&
       event.senderFrame === panel.webContents.mainFrame;
+    // Apply the same reading and timing rules to every affirmative route.
+    // Refusal and Stop remain immediate.
+    const canAllow = () =>
+      pending === panel &&
+      !signal.aborted &&
+      ready > 0 &&
+      read &&
+      performance.now() - ready >= settle;
     const respond = (event, answer) => {
       if (!trusted(event)) return;
       if (answer === "stop") {
         finish(false, "stop");
         onStop?.();
       } else if (answer !== true) finish(false, "no");
-      else if (read && performance.now() - ready >= settle)
-        finish(true, "allow");
+      else if (canAllow()) finish(true, "allow");
     };
     const reached = (event) => {
       if (trusted(event)) read = true;
@@ -188,7 +195,7 @@ function approve(
       registered =
         globalKeys &&
         globalShortcut.register(shortcut, () => {
-          if (pending !== panel || signal.aborted || !read) return;
+          if (!canAllow()) return;
           onShortcut?.();
           finish(true, "allow");
         });
@@ -200,7 +207,7 @@ function approve(
           answer: (yes) => {
             if (pending !== panel) return;
             if (!yes) finish(false, "no");
-            else if (words.spoken && read) finish(true, "allow");
+            else if (words.spoken && canAllow()) finish(true, "allow");
           },
           level: (value) =>
             panel.isDestroyed() || panel.webContents.send("level", value),

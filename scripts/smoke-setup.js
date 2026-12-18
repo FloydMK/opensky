@@ -69,6 +69,14 @@ module.exports = async function checkSetup({
   }
   await title("Choose your AI");
   assert.equal(await run("prefs.voice"), false);
+  assert(await run('$("step-count").textContent.startsWith("Step 3 of ")'));
+  // A failed attempt uses the same Back button as a successful connection.
+  // Back must not start another connector or browser sign-in.
+  await run('go("chatgpt", "Connection unavailable")');
+  await title("ChatGPT isn’t connected yet");
+  await run('view.querySelector(".foot .rnd").click()');
+  await title("Choose your AI");
+  await sees("scene.frame == null && scene.height === scene.target");
 
   // Every way in has its own screen, and each one leads back.
   for (const [step, text] of [
@@ -83,6 +91,7 @@ module.exports = async function checkSetup({
   }
   // A key names its service, and is checked only with that one.
   await run('go("key")');
+  assert.equal(await run('view.querySelector(".field").type'), "password");
   const type = (value) =>
     run(
       `{const f=view.querySelector(".field");f.value=${JSON.stringify(value)};f.oninput()}`,
@@ -92,6 +101,16 @@ module.exports = async function checkSetup({
   assert(await run('$("next").disabled'));
   await type("sk-or-v1-" + "0".repeat(64));
   await sees('view.querySelector(".tag").textContent === "OpenRouter"');
+  assert(
+    await run(
+      'view.querySelector(".field").getBoundingClientRect().right <= view.querySelector(".tag").getBoundingClientRect().left + 1',
+    ),
+  );
+  await run(
+    'view.querySelector(".field").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",isComposing:true,bubbles:true}))',
+  );
+  assert.equal(await run('$("next").disabled'), false);
+  assert.equal(keys.seen.length, 0);
   assert.equal(await run('view.querySelector(".field").type'), "password");
   assert(
     await run('view.textContent.includes("Only ever sent to OpenRouter")'),

@@ -65,6 +65,26 @@ test("the bar cannot impersonate the approval panel or change IPC direction", ()
   ]);
 });
 
+test("the overlay can only receive marks and clear, never send commands", () => {
+  const handlers = {};
+  let sky;
+  load("overlay-preload.js", {
+    ipcRenderer: { on: (name, fn) => (handlers[name] = fn) },
+    contextBridge: { exposeInMainWorld: (_, value) => (sky = value) },
+  });
+  assert.deepEqual(Object.keys(sky), ["on"]);
+  let received;
+  for (const name of ["mark", "clear", "ui", "result", "opensky:review"])
+    sky.on(name, (...args) => (received = args));
+  assert.deepEqual(Object.keys(handlers), ["mark", "clear"]);
+  handlers.mark({ sender: {} }, { action: "tap" });
+  assert.deepEqual(received, [{ action: "tap" }]);
+  const barView = bar();
+  barView.sky.on("mark", () => {});
+  barView.sky.on("clear", () => {});
+  assert.deepEqual(barView.calls, []);
+});
+
 test("the bar receives UI data without the privileged Electron event", () => {
   const { sky, calls } = bar();
   let received;
@@ -92,7 +112,9 @@ function review(decode, tall = 0) {
       documentElement: { classList: { add() {} } },
       getElementById: (id) =>
         (elements[id] ??= Object.assign(elements[id] ?? {}, {
-          setAttribute() {},
+          setAttribute(name, value) {
+            this[name] = value;
+          },
           scrollHeight: id === "details" ? tall : 0,
           clientHeight: 0,
           scrollTop: 0,
@@ -127,6 +149,7 @@ test("approval waits for the preview and ignores synthetic clicks", async () => 
   resolve();
   await ready;
   assert.equal(elements.details.textContent, "<b>sample</b>");
+  assert.equal(elements.review["aria-describedby"], "details how");
   elements.allow.onclick({ isTrusted: false });
   assert.deepEqual(sent, [["opensky:painted", 180], ["opensky:read"]]);
   elements.allow.onclick({ isTrusted: true });
@@ -137,9 +160,11 @@ test("long text has to be read to its end before Allow works", async () => {
   const { sent, elements, ready } = review(async () => {}, 900);
   await ready;
   assert.notEqual(elements.allow.disabled, false);
+  assert.equal(elements.review["aria-describedby"], "details scroll-hint");
   assert(!sent.some(([name]) => name === "opensky:read"));
   elements.details.scrollTop = 900;
   elements.details.onscroll();
+  assert.equal(elements.review["aria-describedby"], "details how");
   assert.equal(elements.allow.disabled, false);
   assert.deepEqual(sent.at(-1), ["opensky:read"]);
 });

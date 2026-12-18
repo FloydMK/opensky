@@ -21,7 +21,11 @@ function loadBar(options = {}) {
       textContent: "",
       children,
       dataset: {},
-      style: {},
+      style: {
+        setProperty(name, value) {
+          this[name] = value;
+        },
+      },
       offsetHeight: 42,
       offsetWidth: 80,
       scrollTop: 0,
@@ -67,7 +71,7 @@ function loadBar(options = {}) {
     document: {
       getElementById: get,
       querySelector: () => null,
-      createElement: (tag) => element(tag),
+      createElement: (tag) => options.create?.(tag) || element(tag),
     },
     screen: { availHeight: 900 },
     getComputedStyle: () => ({ font: "14px sans-serif" }),
@@ -82,7 +86,7 @@ function loadBar(options = {}) {
     navigator: {
       mediaDevices: {
         getUserMedia: options.getUserMedia || (async () => stream),
-        getDisplayMedia: async () => stream,
+        getDisplayMedia: options.getDisplayMedia || (async () => stream),
       },
     },
     AudioContext: class {
@@ -142,6 +146,141 @@ function loadBar(options = {}) {
     submit: () => get("command").onsubmit({ preventDefault() {} }),
   };
 }
+
+test("typing keeps the buttons intact until their actions change", () => {
+  const { get, sent } = loadBar();
+  const field = get("prompt");
+  function type(value) {
+    field.value = value;
+    field.oninput();
+    return get("go").firstChild;
+  }
+  const send = type("a");
+  const gear = get("gear").firstChild;
+  assert.equal(send.id, "send");
+  for (let i = 2; i <= 120; i++) {
+    assert.equal(type("a".repeat(i)), send);
+    assert.equal(get("gear").firstChild, gear);
+  }
+  assert.deepEqual(sent, [["warm"]]);
+  assert.equal(type("  ").id, "mic");
+  assert.equal(get("bar").style.width, "320px");
+  assert.equal(type("").id, "mic");
+  assert.equal(get("bar").style.width, "240px");
+});
+
+test("aiming directly at the microphone keeps it still until the pointer enters the prompt", async () => {
+  const { get, ui } = loadBar();
+  await ui("draft", "");
+  get("go").matches = () => true;
+  get("bar").onmouseenter();
+  assert.equal(get("bar").style.width, "240px");
+  get("prompt").onmouseenter();
+  assert.equal(get("bar").style.width, "320px");
+});
+
+test("a brief mouse leave during a resize does not collapse the bar", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { get } = loadBar();
+  const bar = get("bar");
+  bar.onmouseenter();
+  assert.equal(bar.style.width, "320px");
+  bar.onmouseleave();
+  t.mock.timers.tick(30);
+  assert.equal(bar.style.width, "320px");
+  bar.onmouseenter();
+  t.mock.timers.tick(100);
+  assert.equal(bar.style.width, "320px");
+  bar.onmouseleave();
+  t.mock.timers.tick(100);
+  assert.equal(bar.style.width, "240px");
+});
+
+test("a stopped video cannot read a new session's screen", async () => {
+  const ready = Promise.withResolvers();
+  const playing = Promise.withResolvers();
+  const video = {
+    videoWidth: 3840,
+    videoHeight: 2160,
+    play() {
+      playing.resolve();
+      return ready.promise;
+    },
+  };
+  let draws = 0;
+  const track = {
+    readyState: "live",
+    stop() {
+      this.readyState = "ended";
+    },
+  };
+  const { ui, sent } = loadBar({
+    create: (tag) =>
+      tag === "video"
+        ? video
+        : tag === "canvas"
+          ? {
+              getContext: () => ({ drawImage: () => draws++ }),
+              toDataURL: () => "frame",
+            }
+          : null,
+    getDisplayMedia: async () => ({
+      getTracks: () => [track],
+      getVideoTracks: () => [track],
+    }),
+  });
+  const pending = ui("media", { id: 12, kind: "frame" });
+  await playing.promise;
+  await ui("release");
+  ready.resolve();
+  await pending;
+  assert.equal(draws, 0);
+  assert.deepEqual(sent, [["result", 12, null, "Cancelled"]]);
+});
+
+test("full-size crops and scaled frames require a live, non-empty picture", async () => {
+  const video = { videoWidth: 3840, videoHeight: 2160, play: async () => {} };
+  const track = { readyState: "live", stop() {} };
+  const samples = [];
+  const { ui, sent } = loadBar({
+    create: (tag) =>
+      tag === "video"
+        ? video
+        : tag === "canvas"
+          ? {
+              getContext: () => ({ drawImage() {} }),
+              toDataURL(format = "image/png") {
+                samples.push([format, this.width, this.height]);
+                return "ok";
+              },
+            }
+          : null,
+    getDisplayMedia: async () => ({
+      getTracks: () => [track],
+      getVideoTracks: () => [track],
+    }),
+  });
+  await ui("media", { id: 1, kind: "frame" });
+  await ui("media", {
+    id: 2,
+    kind: "crop",
+    arg: { x: 0, y: 0, w: 500, h: 500 },
+  });
+  video.videoWidth = 0;
+  await ui("media", { id: 3, kind: "frame" });
+  video.videoWidth = 3840;
+  track.readyState = "ended";
+  await ui("media", { id: 4, kind: "frame" });
+  assert.deepEqual(samples, [
+    ["image/jpeg", 1440, 810],
+    ["image/png", 1920, 1080],
+  ]);
+  for (const [, id, value, error] of sent.slice(2)) {
+    assert.equal(value, null, id);
+    assert.ok(error);
+  }
+  assert.equal(sent.length, 4);
+});
 
 test("spoken words show in the bar and never land in the typed draft", async () => {
   const { get, sent, ui, submit } = loadBar();

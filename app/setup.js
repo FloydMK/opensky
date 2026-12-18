@@ -85,10 +85,11 @@ function copy(title, text, top) {
     total: path().length,
   });
   announce(title + ". " + text + (single ? "" : " " + order));
+  $("step-count").textContent = single ? "" : order;
   return h(
     ".copy" + (top ? ".top" : ""),
     null,
-    h("h1.in.d1", { tabindex: "-1" }, title),
+    h("h1.in.d1", { tabindex: "-1", "aria-describedby": "sub" }, title),
     h("p.sub.in.d2", { id: "sub" }, text),
   );
 }
@@ -146,7 +147,8 @@ function after() {
   go(list[at(step) + 1]);
 }
 function goBack() {
-  if (place[step]) return go(trouble && step !== "voice" ? step : place[step]);
+  // Going back after a failed connection must never retry it.
+  if (place[step]) return go(place[step]);
   go(path()[at(step) - 1]);
 }
 // The keys as they are printed, and as people say them.
@@ -553,7 +555,7 @@ const screens = {
       choice,
       mine = token;
     const field = h("input.field", {
-      type: "text",
+      type: "password",
       "aria-label": tr("API key"),
       placeholder: tr("Paste a key"),
       autocomplete: "off",
@@ -633,8 +635,6 @@ const screens = {
     }
     function read() {
       const value = field.value.trim();
-      // Keys stay hidden once something is there.
-      field.type = value ? "password" : "text";
       service = choice = null;
       tag.replaceChildren();
       next.disabled = true;
@@ -687,7 +687,8 @@ const screens = {
     }
     field.oninput = read;
     field.onkeydown = (event) => {
-      if (event.key === "Enter" && !next.disabled) next.click();
+      if (!event.isComposing && event.key === "Enter" && !next.disabled)
+        next.click();
     };
     show(
       copy(
@@ -879,7 +880,8 @@ const screens = {
     };
     for (const field of [address, key, named])
       field.onkeydown = (event) => {
-        if (event.key === "Enter" && !next.disabled) next.click();
+        if (!event.isComposing && event.key === "Enter" && !next.disabled)
+          next.click();
       };
     show(
       copy(

@@ -46,10 +46,21 @@ function loadCommand(t, Client, driver = {}, cursor) {
   });
   stub("../app/codex", { Subscription: Client });
   const main = require.resolve("../app/main");
-  t.after(() => delete require.cache[main]);
-  require("../app/main");
+  // Supply an actual sender identity instead of relying on two missing
+  // webContents comparing equal when the desktop has not started.
+  const boot = require("node:vm").compileFunction(
+    fs.readFileSync(main, "utf8") +
+      "\nbar = { isDestroyed: () => false, isFocused: () => false, webContents: { mainFrame: {} } }; toBar = () => {}; return bar.webContents;",
+    ["require", "__dirname"],
+    { filename: main },
+  );
+  const sender = boot(
+    require("node:module").createRequire(main),
+    path.dirname(main),
+  );
   const [command] = ipcMain.listeners("command");
-  return command;
+  return (overrides, text) =>
+    command({ sender, senderFrame: sender.mainFrame, ...overrides }, text);
 }
 
 test("a late typed command failure cannot stop its replacement", async (t) => {
@@ -71,6 +82,9 @@ test("a late typed command failure cannot stop its replacement", async (t) => {
     }
   }
   const command = loadCommand(t, Client);
+  await command({ senderFrame: {} }, "Ignore a subframe");
+  await command({ sender: {} }, "Ignore another window");
+  assert.equal(attempts.length, 0);
   const first = command({}, "Describe this picture");
   await tick();
   const second = command({}, "Describe the other picture");

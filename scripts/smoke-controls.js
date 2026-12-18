@@ -150,5 +150,59 @@ module.exports = async function checkControls(bar) {
       controller.abort();
     }
   }
-  console.log("Action review isolation, approval and cancellation passed");
+  // An unbroken value must wrap. Switching from the scroll prompt to the
+  // manual approval instruction must not move either of the decision buttons.
+  const controller = new AbortController();
+  const signal = AbortSignal.any([
+    controller.signal,
+    AbortSignal.timeout(10000),
+  ]);
+  const painted = once(ipcMain, "opensky:painted", { signal });
+  const decision = approve(
+    {
+      step: { action: "type", text: "A".repeat(1500) },
+      hand: true,
+      signal: controller.signal,
+    },
+    (key, values) => translate("en", key, values),
+    { globalKeys: false },
+  );
+  try {
+    const [event] = await painted;
+    const panel = BrowserWindow.fromWebContents(event.sender);
+    const inspect = (code) => panel.webContents.executeJavaScript(code);
+    const position =
+      'document.getElementById("allow").getBoundingClientRect().top';
+    const top = await inspect(position);
+    const description =
+      'document.getElementById("review").getAttribute("aria-describedby")';
+    assert.equal(await inspect(description), "details scroll-hint");
+    assert(
+      await inspect(
+        'document.getElementById("allow").disabled && getComputedStyle(document.getElementById("scroll-hint")).visibility === "visible"',
+      ),
+    );
+    assert(
+      await inspect(
+        '(()=>{ const d=document.getElementById("details"); return d.scrollWidth<=d.clientWidth+1 && d.scrollHeight>d.clientHeight })()',
+      ),
+    );
+    const read = once(ipcMain, "opensky:read", { signal });
+    await inspect('document.getElementById("details").scrollTop = 100000');
+    await read;
+    assert.equal(await inspect(position), top);
+    assert.equal(await inspect(description), "details how");
+    assert(
+      await inspect(
+        '!document.getElementById("allow").disabled && getComputedStyle(document.getElementById("how")).visibility === "visible" && document.getElementById("how").getBoundingClientRect().bottom <= innerHeight+1',
+      ),
+    );
+    assert(reviewing());
+  } finally {
+    controller.abort();
+  }
+  assert.equal(await decision, false);
+  console.log(
+    "Action review isolation, reading, approval and cancellation passed",
+  );
 };

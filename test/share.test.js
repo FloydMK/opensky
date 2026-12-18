@@ -78,6 +78,7 @@ test("a screen that names its display wins, and one screen needs no name", () =>
 });
 
 test("Opensky shares nothing when it can't tell which screen is the main one", () => {
+  assert.equal(primarySource([source("screen:0:0", "7")], 42), null);
   const screens = [source("screen:0:0"), source("screen:1:0")];
   assert.equal(
     primarySource(screens, 42, () => null),
@@ -103,6 +104,39 @@ test("Opensky shares nothing when it can't tell which screen is the main one", (
     primarySource(twice, 42, () => 1),
     null,
   );
+});
+
+test("a single unnamed source on a multi-display desktop still needs proof", () => {
+  const only = [source("screen:1:0")];
+  assert.equal(
+    primarySource(only, 42, () => 0, 2),
+    null,
+  );
+  assert.equal(
+    primarySource(only, 42, () => 1, 2),
+    only[0],
+  );
+  assert.equal(primarySource(only, 42, undefined, 2), null);
+});
+
+test("changes to the shared coordinate system invalidate it, work area does not", () => {
+  const { displayKey } = require("../app/share");
+  const current = {
+    id: 42,
+    bounds: { x: 0, y: 0, width: 2560, height: 1440 },
+    scaleFactor: 1.5,
+    rotation: 0,
+  };
+  const key = displayKey(current);
+  assert.equal(displayKey({ ...current, workArea: { width: 1200 } }), key);
+  for (const change of [
+    { id: 5 },
+    { scaleFactor: 1.25 },
+    { rotation: 180 },
+    { bounds: { ...current.bounds, x: -10 } },
+    { bounds: { ...current.bounds, width: 1920 } },
+  ])
+    assert.notEqual(displayKey({ ...current, ...change }), key);
 });
 
 test("speaking while the share opens doesn't cancel it, but Stop does", async () => {

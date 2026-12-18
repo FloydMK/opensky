@@ -2,8 +2,8 @@ const $ = (id) => document.getElementById(id);
 const input = $("prompt");
 const panel = $("bar");
 const wave = new Wave($("wave"));
-$("go").append(draw("mic"));
 $("stop").append(draw("stop"));
+$("copy-reply").append(draw("copy"));
 
 let prefs,
   // What the bar is doing. Only the main process changes it, except for a
@@ -24,7 +24,9 @@ let prefs,
   display,
   opening,
   displayVersion = 0,
-  version = 0;
+  version = 0,
+  reading = false,
+  copiedTimer;
 const video = document.createElement("video");
 video.muted = true;
 
@@ -34,13 +36,18 @@ let size = { width: 240, height: 42 },
   shrink;
 const measure = document.createElement("canvas").getContext("2d");
 function wantedWidth() {
+  if (reading) return Math.min(464, screen.availWidth || 464);
   if (!$("sheet").hidden || !$("settings").hidden) return 352;
   if (mode === "idle" && (!hint || input.value))
-    return over || input.value ? 320 : 240;
-  if (mode === "listening" && !said) return 190;
+    return (over && !prefs?.steadyBar) || input.value ? 320 : 240;
+  if (mode === "listening" && !said) return prefs?.steadyBar ? 240 : 190;
   const style = getComputedStyle(input);
   measure.font = style.font || style.fontSize + " sans-serif";
-  const extra = { listening: 180, paused: 88 + $("carry").offsetWidth };
+  const extra = {
+    idle: 136,
+    listening: 180,
+    paused: 88 + $("carry").offsetWidth,
+  };
   return Math.min(
     400,
     Math.max(
@@ -56,34 +63,66 @@ function resize(width, height) {
 }
 function fit() {
   const width = wantedWidth();
-  panel.style.width = width + "px";
+  if (panel.style.width !== width + "px") panel.style.width = width + "px";
   const height = panel.offsetHeight;
   if (!height) return;
   resize(Math.max(width, size.width), Math.max(height, size.height));
   clearTimeout(shrink);
-  shrink = setTimeout(() => resize(width, panel.offsetHeight || height), 430);
+  if (width < size.width || height < size.height)
+    shrink = setTimeout(() => resize(width, panel.offsetHeight || height), 230);
 }
-new ResizeObserver(fit).observe(panel);
+// A width transition produces a notification on every frame. Only a
+// change of height (wrapping, a sheet opening) needs another native fit.
+let observedHeight;
+new ResizeObserver(() => {
+  const height = panel.offsetHeight;
+  if (!height || height === observedHeight) return;
+  observedHeight = height;
+  fit();
+}).observe(panel);
 // Long pages scroll inside the sheet, so the bar stays in reach.
 function setRoom() {
   const room = Math.max(160, (screen.availHeight || 800) - 24);
   $("settings").style.maxHeight = room + "px";
   $("sheet").style.maxHeight = room - 42 + "px";
+  panel.style.setProperty("--reply-room", Math.max(72, room - 98) + "px");
 }
 setRoom();
+// A dock, a taskbar or a display-scale change can shorten the work area
+// while a sheet is open. The current screen is enough for this calculation.
+screen.onchange = () => {
+  setRoom();
+  fit();
+};
 
 function announce(text) {
   if ($("live").textContent !== text) $("live").textContent = text;
 }
+function actionIcon(button, name, label) {
+  if (button.dataset.icon !== name) {
+    button.replaceChildren(draw(name));
+    button.dataset.icon = name;
+  }
+  if (button.title !== label) {
+    button.title = label;
+    button.setAttribute("aria-label", label);
+  }
+}
+// Only these transitions affect the controls and the width of the bar.
+const inputState = () =>
+  !input.value ? "empty" : input.value.trim() ? "typed" : "space";
+let paintedInput;
 function refresh() {
-  const typed = !!input.value.trim();
+  paintedInput = inputState();
+  const typed = paintedInput === "typed";
   const idle = mode === "idle";
   const running = voice || busy || ["listening", "working"].includes(mode);
   const recording = mode === "recording";
   panel.classList.toggle(
     "wide",
-    idle && (over || typed || !$("settings").hidden),
+    idle && (prefs?.steadyBar || over || typed || !$("settings").hidden),
   );
+  panel.classList.toggle("steady", !!prefs?.steadyBar);
   panel.classList.toggle("listening", mode === "listening");
   panel.classList.toggle("heard", mode === "listening" && !!said);
   input.hidden = !idle;
@@ -97,9 +136,25 @@ function refresh() {
   $("wave").hidden = mode !== "listening";
   $("gear").hidden = !idle || !!prefs?.wayland;
   const open = !$("settings").hidden;
-  $("gear").replaceChildren(draw(open ? "close" : "gear"));
-  $("gear").title = tr(open ? "Close" : "Settings");
-  $("gear").setAttribute("aria-label", $("gear").title);
+  $("gear").setAttribute("aria-expanded", String(open));
+  actionIcon(
+    $("gear"),
+    open ? "close" : "gear",
+    tr(open ? "Close" : "Settings"),
+  );
+  const replying = !$("sheet").hidden && $("sheet").dataset.kind === "reply";
+  $("reply-tools").hidden = !replying;
+  if (replying) {
+    if (!copiedTimer) $("copy-text").textContent = tr("Copy reply");
+    $("expand-reply").setAttribute("aria-expanded", String(reading));
+    actionIcon(
+      $("expand-reply"),
+      reading ? "collapse" : "expand",
+      reading ? tr("Compact view") : tr("Expand reply"),
+    );
+    actionIcon($("close-reply"), "close", tr("Close reply"));
+    $("close-reply").disabled = mode === "working";
+  }
   $("carry").hidden = mode !== "paused";
   $("mark").hidden = !["working", "done"].includes(mode);
   $("mark").className = "st " + (mode === "done" ? "ok" : "go");
@@ -112,9 +167,11 @@ function refresh() {
       : voiceOff && !typed;
   $("go").classList.toggle("mic", !typed);
   $("go").classList.toggle("stop", typed);
-  $("go").replaceChildren(draw(typed ? "send" : "mic"));
-  $("go").title = tr(typed ? "Send" : "Start listening");
-  $("go").setAttribute("aria-label", $("go").title);
+  actionIcon(
+    $("go"),
+    typed ? "send" : "mic",
+    tr(typed ? "Send" : "Start listening"),
+  );
   if (mode === "listening") wave.start();
   else wave.stop();
   fit();
@@ -130,12 +187,18 @@ function show(next, text = "") {
   refresh();
 }
 function closeSheet() {
+  clearTimeout(copiedTimer);
+  copiedTimer = undefined;
+  reading = false;
+  panel.classList.toggle("reading", false);
+  $("reply-tools").hidden = true;
   $("sheet").hidden = true;
   $("sheet").dataset.kind = "";
   $("sheet").replaceChildren();
 }
 function openSheet(kind, ...nodes) {
   if (!$("settings").hidden) closeSettings();
+  if (reading || copiedTimer) closeSheet();
   $("sheet").replaceChildren(...nodes.filter(Boolean));
   $("sheet").dataset.kind = kind;
   $("sheet").hidden = false;
@@ -143,7 +206,7 @@ function openSheet(kind, ...nodes) {
   refresh();
 }
 
-// Replies are data. Only bold, lists and web addresses get any formatting.
+// Replies are data. Only headings, bold, lists and web addresses are styled.
 function inline(text) {
   return text
     .split(/(\*\*[^*\n]+\*\*|https:\/\/[^\s<>"”)\]]+[^\s<>"”)\].,;:!?])/)
@@ -165,11 +228,11 @@ function inline(text) {
           : part,
     );
 }
-function reply(text) {
-  const node = h(".reply", { tabindex: "0", dir: "auto", lang: input.lang });
-  let list;
+const listItem = /^\s*(?:([-*•])|\d+[.)])\s+(.+)/;
+const heading = /^(#{1,6})\s+/;
+function appendLines(node, text, list) {
   for (const line of text.split("\n")) {
-    const item = /^\s*(?:([-*•])|\d+[.)])\s+(.+)/.exec(line);
+    const item = listItem.exec(line);
     if (item) {
       const kind = item[1] ? "ul" : "ol";
       if (list?.localName !== kind) node.append((list = h(kind)));
@@ -177,20 +240,138 @@ function reply(text) {
       continue;
     }
     list = null;
-    const plain = line.trim().replace(/^#{1,6}\s+/, "");
-    if (plain) node.append(h("p", null, ...inline(plain)));
+    const plain = line.trim();
+    if (!plain) continue;
+    const title = heading.exec(plain);
+    if (title)
+      node.append(
+        h(
+          "p",
+          { role: "heading", "aria-level": title[1].length },
+          ...inline(plain.slice(title[0].length)),
+        ),
+      );
+    else node.append(h("p", null, ...inline(plain)));
   }
+}
+function reply(text) {
+  const node = h(".reply", { tabindex: "0", dir: "auto", lang: input.lang });
+  appendLines(node, text);
   return node;
+}
+const replySource = new WeakMap();
+$("expand-reply").onclick = () => {
+  reading = !reading;
+  panel.classList.toggle("reading", reading);
+  refresh();
+};
+$("close-reply").onclick = () => {
+  closeSheet();
+  refresh();
+  if (!input.hidden) input.focus();
+};
+// Only a deliberate user action copies the current reply. No clipboard
+// access from the main process or from streamed text.
+$("copy-reply").onclick = async (event) => {
+  if (!event.isTrusted) return;
+  const node = document.querySelector("#sheet .reply");
+  const source = replySource.get(node);
+  if (!source) return;
+  let label;
+  try {
+    await navigator.clipboard.writeText(source);
+    label = tr("Copied");
+  } catch {
+    if (!node.isConnected) return;
+    node.focus({ preventScroll: true });
+    getSelection().selectAllChildren(node);
+    label = tr("Selected for copying");
+  }
+  if (!node.isConnected) return;
+  clearTimeout(copiedTimer);
+  $("copy-text").textContent = label;
+  announce(label);
+  copiedTimer = setTimeout(() => {
+    copiedTimer = undefined;
+    $("copy-text").textContent = tr("Copy reply");
+  }, 1800);
+};
+// Keep a selection inside the paragraph being written. A new list marker,
+// link or bold span still goes through the normal formatter.
+function extendParagraph(last, line) {
+  if (
+    last.localName !== "p" ||
+    last.childNodes.length !== 1 ||
+    last.firstChild.nodeType !== Node.TEXT_NODE ||
+    line.includes("\n") ||
+    listItem.test(line)
+  )
+    return false;
+  const source = last.firstChild;
+  const plain = line.trim();
+  if (heading.test(plain) || last.hasAttribute("role")) return false;
+  const parts = inline(plain);
+  if (
+    parts.length !== 1 ||
+    typeof parts[0] !== "string" ||
+    !parts[0].startsWith(source.data)
+  )
+    return false;
+  const suffix = parts[0].slice(source.length);
+  if (suffix) source.appendData(suffix);
+  return true;
 }
 // Keep the scroll container and unchanged paragraphs while the answer grows.
 // Replacing the sheet on each update drops keyboard focus and text selection.
 function showReply(text) {
-  const next = reply(text);
   const current = document.querySelector("#sheet .reply");
-  if (!current) return openSheet("reply", next);
-  const top = current.scrollTop;
+  if (!current) {
+    const node = reply(text);
+    replySource.set(node, text);
+    return openSheet("reply", node);
+  }
+  const previous = replySource.get(current);
+  if (current.lang !== input.lang) current.lang = input.lang;
+  if (text === previous) return;
   const focused = current.contains(document.activeElement);
-  current.lang = next.lang;
+  if (previous !== undefined && text.startsWith(previous)) {
+    // Formatting is line-local. Reparse only the unfinished line and new
+    // lines, keeping existing lists, selection and links in place.
+    let start = previous.length;
+    if (text[start] === "\n") start++;
+    else {
+      start = previous.lastIndexOf("\n") + 1;
+      if (previous.slice(start).trim()) {
+        const last = current.lastElementChild;
+        if (extendParagraph(last, text.slice(start))) {
+          replySource.set(current, text);
+          return;
+        }
+        if (last.localName === "p") last.remove();
+        else {
+          last.lastElementChild.remove();
+          if (!last.childElementCount) last.remove();
+        }
+      }
+    }
+    // Continue a list only across adjacent lines. A blank line splits it.
+    const preceding =
+      start > 1 &&
+      text.slice(text.lastIndexOf("\n", start - 2) + 1, start - 1).trim();
+    appendLines(
+      current,
+      text.slice(start),
+      preceding ? current.lastElementChild : null,
+    );
+    replySource.set(current, text);
+    if (focused && !current.contains(document.activeElement))
+      current.focus({ preventScroll: true });
+    // ResizeObserver fits the window if the new lines changed its height.
+    return;
+  }
+  // Providers can revise earlier text or replace the entire reply.
+  const next = reply(text);
+  const top = current.scrollTop;
   let index = 0;
   for (const child of [...next.children]) {
     const old = current.children[index++];
@@ -201,6 +382,7 @@ function showReply(text) {
   if (focused && !current.contains(document.activeElement))
     current.focus({ preventScroll: true });
   current.scrollTop = top;
+  replySource.set(current, text);
   refresh();
 }
 // A problem or a decision. The main process sends the words and names the
@@ -274,16 +456,39 @@ function finish({ kind, text, notice: problem }) {
   }, 2000);
 }
 
-panel.onmouseenter = () => {
+let leaveTimer;
+function expandOnHover() {
+  clearTimeout(leaveTimer);
+  if (prefs?.steadyBar || over || mode !== "idle") return;
   over = true;
   refresh();
+}
+panel.onmouseenter = () => {
+  clearTimeout(leaveTimer);
+  if (prefs?.steadyBar) return;
+  // An expanding centred window moves the button by 40 DIP. Keep it
+  // under the pointer for people aiming at the mic or the drag handle.
+  if ($("go").matches(":hover") || panel.querySelector("img:hover")) return;
+  expandOnHover();
 };
+input.onmouseenter = expandOnHover;
 panel.onmouseleave = () => {
-  over = false;
-  refresh();
+  // Moving the window underneath the cursor can send leave/enter together.
+  clearTimeout(leaveTimer);
+  if (!over) return;
+  leaveTimer = setTimeout(() => {
+    if (
+      !over ||
+      document.activeElement === $("gear") ||
+      panel.matches(":hover")
+    )
+      return;
+    over = false;
+    refresh();
+  }, 80);
 };
 input.oninput = () => {
-  refresh();
+  if (paintedInput !== inputState()) refresh();
   if (!prefs?.wayland && input.value.length === 1) sky.send("warm");
 };
 $("gear").onfocus = () => {
@@ -441,6 +646,25 @@ $("stop").onclick = () => sky.send("stop");
 $("carry").onclick = () => sky.send("next", "carry");
 document.onkeydown = (e) => {
   if (e.isComposing) return;
+  if (
+    e.key === "," &&
+    (prefs?.platform === "darwin" ? e.metaKey : e.ctrlKey) &&
+    !e.shiftKey &&
+    !e.altKey &&
+    !e.repeat &&
+    prefs &&
+    !prefs.wayland &&
+    mode === "idle" &&
+    !voice &&
+    !busy &&
+    $("settings").hidden &&
+    $("sheet").hidden
+  ) {
+    e.preventDefault();
+    openSettings();
+    $("settings").querySelector("button")?.focus({ preventScroll: true });
+    return;
+  }
   if (e.key !== "Escape") return typeInstead(e);
   if (!$("settings").hidden) settingsBack();
   else if (!$("sheet").hidden) {
@@ -456,7 +680,10 @@ function capture() {
   const v = displayVersion;
   opening = (async () => {
     const s = await navigator.mediaDevices
-      .getDisplayMedia({ video: { frameRate: 24 }, audio: false })
+      .getDisplayMedia({
+        video: { frameRate: { ideal: 24, max: 24 } },
+        audio: false,
+      })
       .catch((cause) => {
         if (v !== displayVersion) throw Error("Cancelled");
         throw Error("Opensky couldn’t see the screen.", { cause });
@@ -471,6 +698,7 @@ function capture() {
     };
     video.srcObject = s;
     await video.play();
+    if (v !== displayVersion || s !== display) throw Error("Cancelled");
   })();
   // The next request starts over instead of repeating an old failure.
   opening.catch(() => {
@@ -491,7 +719,15 @@ async function media(kind, arg, fresh = false) {
       if (current === displayVersion) releaseDisplay();
     }
   }
+  const generation = displayVersion;
   await capture();
+  if (generation !== displayVersion) throw Error("Cancelled");
+  if (
+    display?.getVideoTracks()[0]?.readyState !== "live" ||
+    !video.videoWidth ||
+    !video.videoHeight
+  )
+    throw Error("No screen image from the desktop.");
   if (kind === "record") {
     const parts = [];
     const blob = await new Promise((resolve, reject) => {
@@ -505,7 +741,9 @@ async function media(kind, arg, fresh = false) {
         if (current.state === "recording") current.stop();
       }, arg * 1000);
     });
-    return blob.arrayBuffer();
+    const data = await blob.arrayBuffer();
+    if (generation !== displayVersion) throw Error("Cancelled");
+    return data;
   }
   const { videoWidth: w, videoHeight: h } = video;
   const c = kind === "crop" ? document.createElement("canvas") : frameCanvas;
@@ -548,6 +786,9 @@ function record(seconds) {
 }
 sky.on("ui", async (name, data) => {
   switch (name) {
+    case "visible":
+      wave.visible(data);
+      break;
     case "prefs":
       applyPrefs(data);
       break;
@@ -585,8 +826,11 @@ sky.on("ui", async (name, data) => {
     case "answering": {
       clearTimeout(startErrorTimer);
       // A reply that is still being written.
+      const switching = mode !== "working" || said !== tr("Answering");
       mode = "working";
       said = tr("Answering");
+      if (switching) announce(said);
+      if (switching && $("sheet").dataset.kind === "reply") refresh();
       showReply(data);
       break;
     }
@@ -628,6 +872,9 @@ sky.on("ui", async (name, data) => {
       break;
     case "release":
       release();
+      break;
+    case "releaseDisplay":
+      releaseDisplay();
       break;
     case "cancel":
       if (recorder?.state === "recording") recorder.stop();

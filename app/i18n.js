@@ -341,6 +341,12 @@ const korean = {
   OK: "확인",
   "Recording, {now} of {total}": "녹화 중, {now} / {total}",
   Answering: "답변 중",
+  "Copy reply": "답변 복사",
+  "Expand reply": "답변 펼치기",
+  "Compact view": "간략히 보기",
+  "Close reply": "답변 닫기",
+  "Selected for copying": "복사할 텍스트 선택됨",
+  Copied: "복사됨",
   "Press + below the list, then choose Opensky. Finder shows where it is.":
     "목록 아래의 +를 누르고 Opensky를 선택하세요. Finder에서 위치를 보여 줍니다.",
   "Drag Opensky into the list": "Opensky를 목록으로 끌어다 놓으세요",
@@ -497,6 +503,9 @@ const korean = {
   Easily: "민감하게",
   Less: "둔감하게",
   "Slower mouse": "느린 마우스",
+  "Keep the bar still": "막대 크기 유지",
+  "Show Settings without resizing on hover.":
+    "마우스를 올려도 크기가 바뀌지 않도록 설정 버튼을 항상 표시해요.",
   "So you can follow along": "움직임을 따라 볼 수 있게",
   "Share button names": "버튼 이름 공유",
   "Helps your AI find things. Names can include private text.":
@@ -1082,6 +1091,12 @@ const simplifiedChinese = {
   "That didn’t work": "没有成功",
   "Recording, {now} of {total}": "正在录制，{now} / {total}",
   Answering: "正在回答",
+  "Copy reply": "复制回复",
+  "Expand reply": "展开回复",
+  "Compact view": "紧凑视图",
+  "Close reply": "关闭回复",
+  "Selected for copying": "已选中，可复制",
+  Copied: "已复制",
   "Press + below the list, then choose Opensky. Finder shows where it is.":
     "点按列表下方的 +，然后选择 Opensky。访达会显示它的位置。",
   "Drag Opensky into the list": "将 Opensky 拖到列表中",
@@ -1227,6 +1242,9 @@ const simplifiedChinese = {
   Easily: "灵敏",
   Less: "迟缓",
   "Slower mouse": "放慢鼠标",
+  "Keep the bar still": "保持工具栏宽度",
+  "Show Settings without resizing on hover.":
+    "始终显示设置按钮，鼠标悬停时不再改变宽度。",
   "So you can follow along": "方便你看清操作",
   "Share button names": "共享按钮名称",
   "Helps your AI find things. Names can include private text.":
@@ -1862,6 +1880,12 @@ const traditionalChinese = {
   "That didn’t work": "沒有成功",
   "Recording, {now} of {total}": "正在錄製，{now} / {total}",
   Answering: "正在回答",
+  "Copy reply": "拷貝回覆",
+  "Expand reply": "展開回覆",
+  "Compact view": "精簡檢視",
+  "Close reply": "關閉回覆",
+  "Selected for copying": "已選取，可拷貝",
+  Copied: "已拷貝",
   "Press + below the list, then choose Opensky. Finder shows where it is.":
     "按一下列表下方的 +，然後選擇 Opensky。Finder 會顯示它的位置。",
   "Drag Opensky into the list": "將 Opensky 拖到列表中",
@@ -2008,6 +2032,9 @@ const traditionalChinese = {
   Easily: "靈敏",
   Less: "遲緩",
   "Slower mouse": "放慢滑鼠",
+  "Keep the bar still": "保持工具列寬度",
+  "Show Settings without resizing on hover.":
+    "一律顯示設定按鈕，滑鼠停留時不再改變寬度。",
   "So you can follow along": "方便你看清操作",
   "Share button names": "分享按鈕名稱",
   "Helps your AI find things. Names can include private text.":

@@ -9,6 +9,14 @@ const icon = (body) => {
   return svg;
 };
 const icons = {
+  copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/>',
+  expand: '<path d="M14 4h6v6M4 14v6h6M20 4l-7 7M4 20l7-7"/>',
+  collapse: '<path d="M20 10h-6V4M10 20v-6H4M14 10l6-6M10 14l-6 6"/>',
+  control:
+    '<path d="M12 3 4 6v5c0 4 3 8 8 10 5-2 8-6 8-10V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
+  keyboard:
+    '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M8 15h8"/>',
+  more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.5"/>',
   go: '<path d="m9.5 6 6 6-6 6"/>',
   mic: '<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
   back: '<path d="m14.5 6-6 6 6 6"/>',
@@ -95,7 +103,7 @@ function toggles(title, detail, on, change, props) {
       await change(next);
     } catch (error) {
       node.setAttribute("aria-checked", String(!next));
-      throw error;
+      // The settings page has already displayed the error.
     } finally {
       node.disabled = false;
     }
@@ -104,15 +112,20 @@ function toggles(title, detail, on, change, props) {
 }
 // One choice at a time. Arrow keys move, as in any radio group.
 function choose(group, options, current, change) {
+  let saving = false;
   const pick = async (node, value) => {
+    if (saving) return;
     const before = options.find((o) => o.node.ariaChecked === "true");
+    saving = true;
     mark(value);
     node.focus();
     try {
       await change(value);
-    } catch (error) {
+    } catch {
       mark(before?.value);
-      throw error;
+      before?.node.focus({ preventScroll: true });
+    } finally {
+      saving = false;
     }
   };
   const mark = (value) => {

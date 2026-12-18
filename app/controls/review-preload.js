@@ -27,6 +27,7 @@ ipcRenderer.once("proposal", async (_, data) => {
   get("cancel").textContent = data.no;
   get("allow").textContent = data.yes;
   get("stop").setAttribute("aria-label", data.stop);
+  get("stop").setAttribute("title", data.stop);
   get("wave").hidden = !data.spoken;
   if (data.picture) {
     const image = get("preview");
@@ -44,11 +45,28 @@ ipcRenderer.once("proposal", async (_, data) => {
   }
   // Long text has to be read to its end before anyone can allow it.
   const text = get("details");
+  // Lay out both instructions before measuring. A change of instructions
+  // must neither clip a line nor move the controls under the cursor.
+  const hint = get("scroll-hint");
+  // An explicitly referenced hidden element can still be announced.
+  // Keep the dialog description in sync with the visible instruction.
+  const guidance = (unread) => {
+    hint.setAttribute("aria-hidden", String(!unread));
+    get("how").setAttribute("aria-hidden", String(unread));
+    get("review").setAttribute(
+      "aria-describedby",
+      unread ? "details scroll-hint" : "details how",
+    );
+  };
+  if (text.scrollHeight > text.clientHeight + 2) {
+    hint.textContent = data.scroll || "";
+    guidance(true);
+  }
   const read = () => {
     if (text.scrollHeight - text.clientHeight - text.scrollTop > 2) return;
     text.onscroll = null;
     get("allow").disabled = false;
-    get("how").textContent = data.how || "";
+    guidance(false);
     ipcRenderer.send("opensky:read");
   };
   for (const [id, answer] of [
@@ -65,5 +83,4 @@ ipcRenderer.once("proposal", async (_, data) => {
   );
   text.onscroll = read;
   read();
-  if (text.onscroll) get("how").textContent = data.scroll || "";
 });

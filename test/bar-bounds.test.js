@@ -1,6 +1,37 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { compact, BarBounds } = require("../app/bar-bounds");
+const { compact, BarBounds, steadyBar } = require("../app/bar-bounds");
+
+test("the steady idle bar follows the display until someone chooses", () => {
+  const display = {
+    bounds: { width: 2560, height: 1440 },
+    scaleFactor: 1.5,
+    displayFrequency: 144,
+  };
+  assert.equal(steadyBar(undefined, display, "win32"), true);
+  assert.equal(steadyBar(false, display, "win32"), false);
+  assert.equal(steadyBar(undefined, display, "darwin"), false);
+  assert.equal(
+    steadyBar(undefined, { ...display, scaleFactor: 1 }, "win32"),
+    false,
+  );
+  assert.equal(
+    steadyBar(undefined, { ...display, displayFrequency: 60 }, "win32"),
+    false,
+  );
+  assert.equal(
+    steadyBar(true, { ...display, displayFrequency: 60 }, "win32"),
+    true,
+  );
+  assert.equal(
+    steadyBar(
+      undefined,
+      { ...display, bounds: { width: 1440, height: 2560 } },
+      "win32",
+    ),
+    true,
+  );
+});
 
 const area = { x: -1440, y: 30, width: 1440, height: 850 };
 
@@ -49,6 +80,15 @@ const primary = {
   bounds: { x: 0, y: 0, width: 1920, height: 1080 },
   workArea: { x: 0, y: 0, width: 1920, height: 1040 },
 };
+test("the initial Windows inset lands on a physical pixel at 150 percent", () => {
+  const layout = new BarBounds();
+  const display = { ...primary, scaleFactor: 1.5 };
+  const initial = layout.initial(display);
+  assert.equal(initial.y, process.platform === "win32" ? 8 : 7);
+  const screen = { getDisplayMatching: () => display };
+  const wide = layout.fit(screen, initial, { width: 352, height: 300 });
+  assert.deepEqual(layout.fit(screen, wide, compact), initial);
+});
 const secondary = {
   bounds: { x: -1440, y: 0, width: 1440, height: 880 },
   workArea: area,

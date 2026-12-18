@@ -272,7 +272,14 @@ app
         workArea: { ...display.workArea, height: 320 },
       });
       await open("main");
-      await run('$("settings").style.maxHeight = "296px"; fit()');
+      await run(
+        'Object.defineProperty(screen, "availHeight", { configurable:true, value:320 }); screen.dispatchEvent(new Event("change"))',
+      );
+      assert.equal(await run('$("settings").style.maxHeight'), "296px");
+      assert.equal(
+        await run('panel.style.getPropertyValue("--reply-room")'),
+        "198px",
+      );
       await check("innerWidth === 352 && innerHeight <= 297");
       await run('$("settings").scrollTop = $("settings").scrollHeight');
       assert(await run('$("settings").scrollTop > 0'));
@@ -289,7 +296,14 @@ app
       assert.equal(await run('$("settings").scrollTop'), top);
     } finally {
       screen.getDisplayMatching = matchDisplay;
-      await run("setRoom(); fit()");
+      await run(
+        'delete screen.availHeight; screen.dispatchEvent(new Event("change"))',
+      );
+      assert(
+        await run(
+          '$("settings").style.maxHeight === Math.max(160,screen.availHeight-24)+"px"',
+        ),
+      );
     }
     console.log("Every settings page fits the bar and names its buttons");
 
@@ -330,6 +344,37 @@ app
     assert.equal(await run("page"), "instructions");
     // Only Linux shares one pointer with the person.
     await open("more");
+    const defaultSteady = (await prefs()).steadyBar;
+    const steady = row("Keep the bar still");
+    if (!defaultSteady) await run(steady + ".click()");
+    await check("prefs.steadyBar === true");
+    await run('closeSettings();over=false;show("idle");input.onmouseenter()');
+    await check('innerWidth===240 && $("gear").offsetWidth===30');
+    const stillWidth = await run("panel.style.width");
+    await run(
+      "for(let i=0;i<100;i++){panel.onmouseenter();input.onmouseenter();panel.onmouseleave()}",
+    );
+    assert.equal(await run("panel.style.width"), stillWidth);
+    // The first click starts listening. The same spot must stop it, even
+    // after any pending native resize would have finished.
+    await run("prefs.voice = true; refresh()");
+    const micX = await run('$("go").getBoundingClientRect().left');
+    assert(micX > 0);
+    await run('show("listening")');
+    assert.equal(await run("wantedWidth()"), 240);
+    assert.equal(await run('$("stop").getBoundingClientRect().left'), micX);
+    await run('show("idle"); sky.invoke("settings").then(applyPrefs)');
+    await run(
+      'document.dispatchEvent(new KeyboardEvent("keydown",{key:",",ctrlKey:prefs.platform!=="darwin",metaKey:prefs.platform==="darwin"}))',
+    );
+    await check('page==="main" && document.activeElement.dataset.page==="ai"');
+    await open("more");
+    await run(steady + ".click()");
+    await check("prefs.steadyBar === false");
+    assert.equal(saved().steadyBar, false);
+    if (defaultSteady) await run(steady + ".click()");
+    await check(`prefs.steadyBar===${defaultSteady}`);
+    console.log("Steady hover, settings shortcut and saved override passed");
     const pause = row("Pause when I move the mouse");
     assert.equal(await run(`!!${pause}`), process.platform === "linux");
     await run('sky.invoke("set", "pointerMode", "controller")');
@@ -338,6 +383,7 @@ app
     // A value the app doesn't offer is refused, and nothing changes.
     for (const [name, value] of [
       ["reviewMode", "sometimes"],
+      ["steadyBar", "always"],
       ["provider", "custom"],
       ["onboarded", false],
       ["__proto__", {}],
@@ -717,12 +763,18 @@ app
     );
     overlay.webContents.send("clear");
     const times = [];
+    let shows = 0;
+    const countShow = () => shows++;
+    overlay.on("show", countShow);
     for (let i = 0; i < 20; i++) {
       const begin = performance.now();
       await send("label Test" + i);
       await waitForLabel("Test" + i);
       times.push(performance.now() - begin);
     }
+    overlay.off("show", countShow);
+    if (process.platform === "win32")
+      assert.equal(shows, 1, "Reuse the label surface");
     if (process.env.OPENSKY_SAMPLE_TIMES)
       logTiming(
         JSON.stringify({ labelMs: times.map((t) => Number(t.toFixed(3))) }),
@@ -776,6 +828,7 @@ app
     );
     bar.webContents.send("ui", "answering", "مرحبا ".repeat(260));
     await check(`mode === "working" && ${reply}.scrollTop === ${reading}`);
+    assert(await run('$("close-reply").disabled && !$("stop").hidden'));
     assert(
       await run(`document.activeElement === ${reply}`),
       "Streaming lost keyboard focus",
@@ -803,6 +856,55 @@ app
     });
     await check(`mode === "idle" && ${reply}.textContent.endsWith("details")`);
     assert.equal(await run("getSelection().toString()"), lead);
+    // The line still being written can also contain a selection.
+    await run(
+      'showReply("First words"); (() => { const line = document.querySelector(".reply p").firstChild; getSelection().setBaseAndExtent(line, 0, line, line.length); })()',
+    );
+    assert.equal(await run("getSelection().toString()"), "First words");
+    await run('showReply("First words and more")');
+    assert.equal(await run("getSelection().toString()"), "First words");
+    await run(
+      'showReply("First words and more **bold** https://example.com/")',
+    );
+    assert.ok(
+      await run(
+        '!!document.querySelector(".reply p b") && !!document.querySelector(".reply p a")',
+      ),
+    );
+    // The local reading controls never invoke a provider or touch the system
+    // clipboard in this check. Reject a scripted click, then test both outcomes
+    // against a temporary in-page clipboard substitute.
+    await run('$("expand-reply").click()');
+    await check(
+      'innerWidth === Math.min(464, screen.availWidth) && $("expand-reply").ariaExpanded === "true"',
+    );
+    assert(
+      await run(`(async () => {
+      const copy=$("copy-reply");
+      const writes=[];
+      Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async t=>writes.push(t)}});
+      try {
+        copy.click();
+        if (writes.length) return false;
+        await copy.onclick({isTrusted:true});
+        if (writes.length!==1 || writes[0]!=="First words and more **bold** https://example.com/" || $("copy-text").textContent!=="Copied") return false;
+        navigator.clipboard.writeText=async()=>{throw Error("Unavailable")};
+        await copy.onclick({isTrusted:true});
+        return $("copy-text").textContent==="Selected for copying" && getSelection().toString().includes("First words and more");
+      } finally {delete navigator.clipboard}
+    })()`),
+    );
+    await run('$("expand-reply").click()');
+    await check(
+      'innerWidth === 352 && $("expand-reply").ariaExpanded === "false"',
+    );
+    await run('$("close-reply").click()');
+    await check(
+      '$("sheet").hidden && $("reply-tools").hidden && document.activeElement === input',
+    );
+    console.log(
+      "Reply expansion, explicit copy, manual fallback and dismissal passed",
+    );
     // Replies are data. They can't bring markup or run anything.
     await run(
       'finish({ kind: "reply", text: "<img src=x onerror=alert(1)> **Safe** [a](javascript:alert(1))" })',
@@ -822,6 +924,14 @@ app
     );
     await run('$("gear").click()');
     await check('innerWidth === 352 && page === "main"');
+    await run('go("voice"); go("language")');
+    await check(
+      'document.activeElement === document.querySelector("input.find")',
+    );
+    await run("settingsBack();settingsBack()");
+    await check(
+      'page === "main" && document.activeElement.dataset.page === "voice"',
+    );
     await run('$("gear").click()');
     await check(
       "innerWidth === 240 && innerHeight === 42 && document.activeElement === input",
@@ -884,7 +994,14 @@ app
           const keys = [];
           const speak = () => {
             for (let i = 0; i < 17; i++)
-              ipcMain.emit("audio", {}, Buffer.alloc(640, i < 4 ? 8 : 0));
+              ipcMain.emit(
+                "audio",
+                {
+                  sender: bar.webContents,
+                  senderFrame: bar.webContents.mainFrame,
+                },
+                Buffer.alloc(640, i < 4 ? 8 : 0),
+              );
           };
           try {
             driver.press = (key) => keys.push(key);
@@ -1256,6 +1373,39 @@ app
         await check(
           'window.shareError === "Opensky couldn’t see the screen." && !opening',
         );
+        if (process.platform === "win32") {
+          // A display change while Windows is finding sources must withdraw
+          // the request, even if the old primary is still in the result.
+          const originalPrimary = screen.getPrimaryDisplay;
+          const original = originalPrimary.call(screen);
+          await open();
+          await until(() => asked === 4, "a share during a monitor change");
+          try {
+            screen.getPrimaryDisplay = () => ({
+              ...original,
+              scaleFactor: original.scaleFactor + 0.25,
+            });
+            screen.emit(
+              "display-metrics-changed",
+              {},
+              screen.getPrimaryDisplay(),
+              ["scaleFactor"],
+            );
+            await check("!opening");
+            found(screens);
+            await until(
+              () => displayAnswers.length === 4,
+              "the old monitor to be refused",
+            );
+            assert.equal(displayAnswers[3], null);
+            await check('window.shareError === "Cancelled"');
+          } finally {
+            screen.getPrimaryDisplay = originalPrimary;
+            screen.emit("display-metrics-changed", {}, original, [
+              "scaleFactor",
+            ]);
+          }
+        }
       } finally {
         desktopCapturer.getSources = getSources;
         displayAnswers = null;

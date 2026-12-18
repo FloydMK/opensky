@@ -348,6 +348,12 @@ Opensky can only see and click if your computer allows it. Each system does this
 
 The bar is Opensky, most of the time. It’s a small strip near the top of the screen, 240 by 42, in the color of the night sky. It gets bigger only when it has something to show, and it shrinks back.
 
+On Windows the bar aligns its starting position with the display’s pixel grid. A brief pointer exit during a resize leaves the bar open. When a reply grows, completed lines stay in place. Hiding the bar pauses the voice animation while the microphone follows the existing listening controls.
+
+On Windows with a high-refresh 4K main display, Settings stays visible and the bar keeps its width as the pointer passes over it. Change this in **Settings → More → Keep the bar still**. From the idle bar, <kbd>Ctrl</kbd> + <kbd>,</kbd> opens Settings (<kbd>⌘</kbd> + <kbd>,</kbd> on a Mac).
+
+Use **Expand reply** for a longer answer and **Compact view** to return. **Copy reply** copies the current reply as plain text, including its original formatting marks. If the clipboard is unavailable, Opensky selects the text for you to copy. You can also select just the part you need.
+
 Press <kbd>Ctrl</kbd> + <kbd>Space</kbd> (<kbd>⌃</kbd> <kbd>Space</kbd> on a Mac) and it opens and starts listening. Talk, or just type and it stops listening. Drag it where you like.
 
 | The bar is | When | Until |
@@ -483,6 +489,7 @@ Your AI needs to see the screen to help with it. Opensky takes a picture of your
 | Rule | What must stay true |
 | --- | --- |
 | **SEE-1** | Only the main screen is shared. If Opensky can’t tell which one that is, it shares nothing. |
+| **SEE-1a** | A source explicitly naming a different display is refused, even if it is the only result. A change to the main display’s identity, bounds, scale or rotation invalidates the previous share. |
 | **SEE-2** | Without a live conversation, a picture goes to the AI only when you ask for something and while that request runs. |
 | **SEE-3** | A live conversation keeps sharing while it listens, even when you’re quiet. Opensky says so before it starts, and Stop ends it. |
 | **SEE-4** | Pictures for the AI are never saved to disk by Opensky. |
@@ -564,7 +571,7 @@ This is how Opensky earns trust. It doesn’t ask about every click, because peo
 | **ASK-6** | Paying, deleting, running a command and clicking something Opensky can’t read need a click or the keys. A video playing on your computer could say “Allow” too. |
 | **ASK-7** | Saying no is easier than saying yes. “No”, “Stop”, “Cancel” and the words on the other button all work. |
 | **ASK-8** | What the AI says about a step can add a question. It can’t take away one that Opensky has its own reason for. |
-| **ASK-9** | A click in the first 400 milliseconds is ignored, because it was probably meant for something else. Long text has to be scrolled to the end first. |
+| **ASK-9** | The first 400 milliseconds after a question appears are reserved for reading. A click, keyboard shortcut or spoken answer can only approve after this pause and after scrolling long text to the end. Cancel and Stop work immediately. |
 | **ASK-10** | After “Allow”, Opensky checks the app and the target once more. If they changed, it doesn’t act. |
 | **ASK-11** | Clicking a number always asks, and so do the sensitive steps of a workflow, even with **Never**. |
 | **ASK-12** | If you say no or don’t answer, nothing is done, and you can ask for it again with one button. |
@@ -643,6 +650,8 @@ If you name a button exactly, Opensky looks for it on your computer first. An AI
 | **MARK-2** | Marks go away after 7 seconds, with your next request or with Stop. |
 | **MARK-3** | If two things have the same name, Opensky doesn’t pick one by itself. |
 | **MARK-4** | A mark doesn’t cover what it points at. |
+
+The pointer fades in close to its destination. On Windows, consecutive local labels can reuse the transparent window while clearing its previous text immediately. Stop still hides it. To check pointer placement and compare incremental replies with full rendering, run `node scripts/start.js scripts/check-motion.js` after preparing the [development copy](CONTRIBUTING.md#run-a-local-copy). The test uses synthetic text and hidden windows.
 
 ### Screens
 
@@ -763,6 +772,7 @@ Settings open inside the bar, one page at a time. There’s no Save button, exce
 | **Open at login** | Whether it starts with your computer | Off |
 | **More → What you can say** | Nothing. It’s a list to try | |
 | **More → Instructions** | Up to 3,000 characters that go with every request | Empty |
+| **More → Keep the bar still** | Show Settings without resizing on hover | On for Windows with a 4K or larger main display at 120 Hz or higher |
 | **More → Slower mouse** | Moves slowly, so you can follow along | Off |
 | **More → Share button names** | Helps your AI find things. Names can include private text | Off |
 | **More → Pause when I move the mouse** | How much movement counts. Linux only | Easily |

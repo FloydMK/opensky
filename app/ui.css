@@ -6,9 +6,28 @@
     "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", Consolas, monospace;
   --surface: linear-gradient(
-    var(--color-surface-top),
+    color-mix(
+      in srgb,
+      var(--color-surface-top) 91%,
+      var(--color-surface-bottom)
+    ),
+    color-mix(
+        in srgb,
+        var(--color-surface-solid) 94%,
+        var(--color-surface-bottom)
+      )
+      42%,
     var(--color-surface-bottom)
   );
+  scrollbar-color: var(--color-outline) transparent;
+  scrollbar-width: thin;
+}
+* {
+  scrollbar-width: inherit;
+}
+::selection {
+  background: var(--color-ice);
+  color: var(--color-on-light);
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   :root {
@@ -65,7 +84,9 @@ svg.i {
 }
 .surface {
   background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--color-line);
+  box-shadow:
+    inset 0 0 0 1px var(--color-line),
+    inset 0 1px 0 var(--color-fill);
 }
 
 /* Buttons */
@@ -86,13 +107,13 @@ svg.i {
   background: var(--color-primary);
   color: var(--color-on-light);
 }
-.btn.pri:hover {
+.btn.pri:hover:not(:disabled) {
   background: var(--color-key-face);
 }
 .btn.sec {
   background: var(--color-fill);
 }
-.btn.sec:hover {
+.btn.sec:hover:not(:disabled) {
   background: var(--color-fill-hover);
 }
 .btn:disabled {
@@ -136,19 +157,34 @@ svg.i {
   background: var(--color-fill-hover);
 }
 .rnd svg {
-  width: 16px;
+  width: 18px;
 }
 .rnd.mic {
+  box-shadow: inset 0 0 0 1px var(--color-fill-hover);
   background: linear-gradient(
     160deg,
-    var(--color-ice),
-    var(--color-sky) 60%,
+    var(--color-sky),
+    var(--color-accent) 60%,
     var(--color-indigo)
   );
+}
+.rnd.mic:hover {
+  box-shadow: inset 0 0 0 1.5px var(--color-ice);
 }
 .rnd.stop {
   background: var(--color-primary);
   color: var(--color-on-light);
+}
+.rnd.stop:hover {
+  background: var(--color-key-face);
+}
+.rnd.stop svg {
+  width: 21px;
+}
+.rnd:active:not(:disabled),
+.ln:active:not(:disabled),
+.md:active:not(:disabled) {
+  box-shadow: inset 0 0 0 2px var(--color-ice);
 }
 
 /* Status circle. The shape carries the meaning, not only the color. */
@@ -295,6 +331,7 @@ button.ln:disabled {
   background: var(--color-well);
   border-radius: var(--radius-control);
   display: flex;
+  flex-wrap: wrap;
   padding: 2px;
 }
 .seg button {
@@ -303,7 +340,11 @@ button.ln:disabled {
   font-size: var(--size-caption);
   min-height: 26px;
   padding: 0 10px;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+.seg button:hover {
+  color: var(--color-text);
+  background: var(--color-fill);
 }
 .seg button[aria-checked="true"] {
   background: var(--color-fill-hover);
@@ -347,16 +388,28 @@ button.ln:disabled {
   width: 20px;
 }
 .md[aria-checked="true"] > i {
-  box-shadow: inset 0 0 0 6px var(--color-primary);
+  box-shadow:
+    inset 0 0 0 2px var(--color-ice),
+    inset 0 0 0 5px var(--color-surface-solid);
+  background: var(--color-ice);
+}
+.md[aria-checked="true"] {
+  background: color-mix(in srgb, var(--color-ice) 9%, transparent);
+}
+.md + .md {
+  margin-top: 2px;
 }
 .md em {
-  background: var(--color-fill);
+  background: var(--color-well);
+  color: var(--color-ice);
   border-radius: var(--radius-control);
   flex: none;
   font-size: var(--size-caption);
   font-style: normal;
   font-weight: 600;
   margin-left: auto;
+  max-width: 40%;
+  overflow-wrap: anywhere;
   padding: 3px 10px;
 }
 .md:hover:not(:disabled) {
@@ -539,6 +592,34 @@ button.ln:disabled {
   position: absolute;
   white-space: nowrap;
   width: 1px;
+}
+@media (forced-colors: active) {
+  .surface,
+  .field,
+  .area,
+  .find,
+  .st,
+  .rnd,
+  .btn,
+  .sw,
+  .sw::after,
+  .md > i {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+  :is(button, input, textarea, .reply, [role="link"]):focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: -2px !important;
+  }
+  [aria-checked="true"] > i,
+  .sw::after {
+    forced-color-adjust: none;
+    background: Highlight !important;
+    box-shadow: none !important;
+  }
+  .seg [aria-checked="true"] {
+    text-decoration: underline;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   *,

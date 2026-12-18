@@ -26,6 +26,7 @@ menuBridge.items(({ platform, state, kind, items }) => {
     ),
   );
   menuBridge.size(menu.offsetHeight);
+  menu.querySelector("button")?.focus({ preventScroll: true });
 });
 document.onkeydown = (event) => {
   const list = [...menu.querySelectorAll("button")];
@@ -37,7 +38,14 @@ document.onkeydown = (event) => {
   else if (key === "ArrowUp") next = now <= 0 ? list.length - 1 : now - 1;
   else if (key === "Home") next = 0;
   else if (key === "End") next = list.length - 1;
-  else if (key.length === 1 && key !== " ") {
+  else if (
+    !event.isComposing &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    key.length === 1 &&
+    key !== " "
+  ) {
     // Typing a letter goes to the next item that starts with it.
     const order = [...list.slice(now + 1), ...list.slice(0, now + 1)];
     const hit = order.find((b) =>

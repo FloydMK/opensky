@@ -5,6 +5,18 @@ const compact = { width: 240, height: 42 };
 // display edge may have to shift, but closing it should undo that shift.
 // Dragging either size establishes a new anchor on the current display.
 class BarBounds {
+  // At fractional Windows scale, a half-pixel origin can make a 42 DIP
+  // window report 43 DIP, triggering another resize at the same location.
+  initial(display, size = compact) {
+    const area = display.workArea;
+    const top = area.y + 7;
+    const scale = display.scaleFactor ?? 1;
+    const align =
+      process.platform === "win32" &&
+      !Number.isInteger(top * scale) &&
+      Number.isInteger((top + 1) * scale);
+    return this.place(area, null, size, align ? 8 : 7);
+  }
   // At fractional scale Electron can report a larger size than we set.
   fit(screen, current, size = this.last ?? current) {
     const { bounds, workArea } = screen.getDisplayMatching(current);
@@ -15,7 +27,7 @@ class BarBounds {
       current.x >= bounds.x + bounds.width ||
       current.y >= bounds.y + bounds.height
     )
-      return this.place(screen.getPrimaryDisplay().workArea, null, size);
+      return this.initial(screen.getPrimaryDisplay(), size);
     return this.place(workArea, current, size);
   }
 
@@ -24,14 +36,14 @@ class BarBounds {
     return this.last && { center: this.center, top: this.last.y };
   }
 
-  place(area, current, size = compact) {
+  place(area, current, size = compact, inset = 7) {
     const within = (value, low, high) =>
       Math.min(high, Math.max(low, Math.ceil(value)));
     const width = within(size.width, 180, Math.min(area.width, 480));
     const height = within(size.height, compact.height, area.height - 24);
     if (!current) {
       this.center = area.x + area.width / 2;
-      this.top = area.y + 7;
+      this.top = area.y + inset;
     } else if (current.x !== this.last?.x || current.y !== this.last?.y) {
       this.center = current.x + (this.last?.width ?? current.width) / 2;
       this.top = current.y;
@@ -51,4 +63,17 @@ class BarBounds {
     return this.last;
   }
 }
-module.exports = { compact, BarBounds };
+// A centred hover resize moves the microphone away from the mouse and
+// reallocates a translucent surface. On high-refresh UHD displays, keep
+// the idle width and show Settings directly. An explicit choice wins.
+function steadyBar(saved, display, platform = process.platform) {
+  if (typeof saved === "boolean") return saved;
+  if (platform !== "win32" || !(display.displayFrequency >= 120)) return false;
+  const { width, height } = display.bounds;
+  const scale = display.scaleFactor || 1;
+  return (
+    Math.max(width, height) * scale >= 3800 &&
+    Math.min(width, height) * scale >= 2100
+  );
+}
+module.exports = { compact, BarBounds, steadyBar };

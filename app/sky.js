@@ -55,6 +55,8 @@ class Sky {
     this.clouds = [puff(5), puff(23), puff(61), puff(90, true)];
     this.last = 0;
     document.addEventListener("visibilitychange", () => this.run());
+    this.still.addEventListener("change", () => this.run());
+    window.addEventListener("resize", () => this.run());
   }
   climb(to) {
     this.from = this.height;
@@ -68,16 +70,21 @@ class Sky {
       this.frame = null;
       if (document.hidden) return;
       // 30 frames a second is enough for mist and stars.
-      if (time - this.last > 30) {
+      if (time - this.last > 30 || this.still.matches) {
         this.last = time;
-        const t = this.still.matches
-          ? 1
-          : Math.min(1, (time - (this.began ?? 0)) / 1400);
+        const t =
+          this.still.matches || this.from === this.target
+            ? 1
+            : Math.max(0, Math.min(1, (time - (this.began ?? 0)) / 1400));
         const ease = 1 - (1 - t) ** 3;
         this.height =
-          (this.from ?? 0) + (this.target - (this.from ?? 0)) * ease;
+          t === 1
+            ? this.target
+            : (this.from ?? 0) + (this.target - (this.from ?? 0)) * ease;
         this.draw(this.still.matches ? 52000 : time);
-        if (this.still.matches) return;
+        // Keep the full-resolution final frame. A new step, visibility
+        // change or move between display scales will wake the scene.
+        if (t === 1) return;
       }
       this.frame = requestAnimationFrame(step);
     };

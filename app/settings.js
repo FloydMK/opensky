@@ -141,8 +141,23 @@ const connect = (connection, model) =>
   sky.invoke("connect", { connection, model }).then(applyPrefs);
 
 // Identify the destination even when a model or permission changes the rows.
-const section = (name, title, detail, props) =>
-  opens(title, detail, () => go(name), { ...props, "data-page": name });
+const sectionIcons = {
+  ai: "chat",
+  voice: "mic",
+  ask: "control",
+  access: "lock",
+  shortcut: "keyboard",
+  more: "more",
+};
+const section = (name, title, detail, props) => {
+  const button = opens(title, detail, () => go(name), {
+    ...props,
+    "data-page": name,
+  });
+  if (page === "main" && sectionIcons[name])
+    button.prepend(draw(sectionIcons[name]));
+  return button;
+};
 
 const pages = {
   main() {
@@ -360,6 +375,12 @@ const pages = {
     ];
   },
   language() {
+    // Let an unaccented query like 'cestina' find 'Čeština' as well.
+    const searchKey = (text) =>
+      text
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/\p{Diacritic}/gu, "");
     const find = h("input.find", {
       placeholder: tr("Search {count} languages", {
         count: prefs.languages.length,
@@ -385,15 +406,15 @@ const pages = {
               : "",
       })),
     ];
+    const keys = all.map((l) =>
+      searchKey(l.value + " " + l.title + " " + l.detail),
+    );
     find.oninput = () => {
-      const query = find.value.trim().toLowerCase();
+      const query = searchKey(find.value.trim());
       const shown = all.filter(
-        (l) =>
+        (l, i) =>
           // Some have no name on this computer. A search by code finds them.
-          (query || l.title !== l.value) &&
-          (l.value + " " + l.title + " " + l.detail)
-            .toLowerCase()
-            .includes(query),
+          (query || l.title !== l.value) && keys[i].includes(query),
       );
       list.replaceChildren(
         shown.length
@@ -490,6 +511,12 @@ const pages = {
         "instructions",
         tr("Instructions"),
         tr("How Opensky should work with you"),
+      ),
+      toggles(
+        tr("Keep the bar still"),
+        tr("Show Settings without resizing on hover."),
+        prefs.steadyBar,
+        attempt((on) => set("steadyBar", on)),
       ),
       // Elsewhere Opensky has its own pointer, so there is nothing to pause.
       prefs.platform === "linux" &&
@@ -745,7 +772,10 @@ function go(next) {
   if (opener) return opener.focus();
   // Start at the search field or the title, so Tab reaches the controls next.
   if (next !== "main")
-    settings.querySelector("input.find, [role=heading]").focus();
+    (
+      settings.querySelector("input.find") ||
+      settings.querySelector("[role=heading]")
+    ).focus({ preventScroll: true });
 }
 function openSettings(next = "main") {
   if (prefs?.wayland) return;
@@ -813,6 +843,11 @@ sky
   .then(async (saved) => {
     setPlatform(saved.platform);
     setUiLanguage(saved.locale);
+    if (!saved.wayland)
+      $("gear").setAttribute(
+        "aria-keyshortcuts",
+        saved.platform === "darwin" ? "Meta+," : "Control+,",
+      );
     applyPrefs(saved);
     // A login launch stays quiet: no microphone, screen or ChatGPT process
     // until the bar is opened and the person asks.

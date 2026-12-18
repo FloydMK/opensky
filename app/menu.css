@@ -44,18 +44,24 @@
   align-items: center;
   border-radius: var(--radius-control);
   display: flex;
-  min-height: 32px;
-  padding: 0 10px;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  min-height: 34px;
+  padding: 5px 10px;
+  overflow-wrap: anywhere;
   text-align: left;
   width: 100%;
 }
 #menu button:hover,
 #menu button:focus-visible {
   background: var(--color-accent);
-  outline: 0;
+}
+#menu button:focus-visible {
+  outline: 2px solid var(--color-ice);
+  outline-offset: -2px;
 }
 #menu button span {
-  color: var(--color-text-3);
+  color: var(--color-text-2);
   font-size: var(--size-caption);
   margin-left: auto;
 }

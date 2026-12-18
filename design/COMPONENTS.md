@@ -31,16 +31,16 @@ Opensky’s home. Everything in daily use grows out of it and returns to it.
 | Property | Value |
 | --- | --- |
 | Height | 42 |
-| Width | 240 idle, 320 pointed at or typing, otherwise fitted to its words, 400 at most |
+| Width | 240 idle, 320 while typing or expanded on hover, otherwise fitted to its words, 400 at most |
 | Corner | `sheet` |
 | Fill | `surface-top` to `surface-bottom`, edge `line` |
 | Text | `label`, cut with … only as a last resort |
-| Place | Centered at the top of the work area, 7 below the menu bar. People can drag it, and it returns there |
+| Place | Centred at the top of the work area, 7 below the menu bar or 8 to align with the pixel grid on Windows. The logo is the drag handle |
 
 | State | Middle | Right side |
 | --- | --- | --- |
-| Idle | “Ask Opensky…” in `text-3` | Microphone |
-| Pointed at or typing | Their words | Settings, microphone |
+| Idle | “Ask Opensky…” in `text-3` | Microphone, with Settings visible when the bar stays still |
+| Expanded on hover or typing | Prompt or typed words | Settings and either microphone or send |
 | Listening | Voice shape | Stop |
 | Working | What it’s doing, such as “Reading your budget” | Spinner, stop |
 | Waiting | “Waiting for you” | Small voice shape, stop |
@@ -48,7 +48,7 @@ Opensky’s home. Everything in daily use grows out of it and returns to it.
 | Paused | “Paused. You took over.” | **Carry on** |
 | Done | What it did | Green tick, gone in 2 seconds |
 
-**Behavior.** Width changes in `move` from the center, so the middle never jumps. The settings button has no size until it’s needed, but is always in the Tab order. The stop button replaces the microphone in the same spot, so a second click there always stops.
+Width changes around the centre. The settings button stays in the Tab order. With **Keep the bar still** on, the bar stays 240 wide on hover and at the start of listening, placing Stop under the pointer that started the microphone. This is the default on Windows with a 4K or larger main display at 120 Hz or higher.
 
 **Accessibility.** The field is labelled “Ask Opensky”. State changes go to one polite live region.
 
@@ -62,12 +62,12 @@ The bar, opened downward. The bar stays as its top row.
 
 | Property | Value |
 | --- | --- |
-| Width | 352 |
+| Width | 352, up to 464 for an expanded reply |
 | Corner | `sheet`, the same as the bar, so it looks like one object |
 | Padding | 4 above, 16 at the sides and below |
 | Height | Fits its content, up to the bottom of the screen less 24. Then the content scrolls and the bar stays |
 
-Opens in `move`. Escape closes it. Only one is ever open. If it would leave the screen it shifts sideways, then returns.
+The sheet changes width in one step so text wraps just once. Escape closes it. Only one is ever open. If it would leave the screen it shifts sideways, then returns.
 
 ## Voice shape
 
@@ -107,7 +107,7 @@ The same sheet with a heading, one or two sentences and two buttons. For anythin
 
 `.long` · see `bar-reply`, `bar-long`
 
-`label` at 1.45 line height. Bold only for the answer itself. Lists and paragraphs are 10 apart. Grows to 262 high, then scrolls. If the answer is about something visible, ring it on the screen at the same time. Text can be selected and copied. Links open in the browser after showing where they go.
+`body` at 1.5 line height. Replies grow to 240 high in compact view or 540 in expanded view, subject to available space. The answer scrolls above the controls for copying, changing the width and closing the reply. Preserve the reader’s place as text arrives. Links open in the browser after showing where they go.
 
 ## Settings page
 
@@ -160,7 +160,7 @@ A gradient behind the words keeps contrast at 4.5:1 or better at every height. D
 
 `#rail` · see `mic`
 
-Shows progress without “Step 3 of 7”. Ticks down the left edge, one tall tick per step, and a needle that climbs with the sky. Passed ticks are solid white. Decorative: a screen reader hears “Step 3 of 7” from the heading’s description.
+Ticks down the left edge, one tall tick per step, and a needle that climbs with the sky. Passed ticks are solid white. A visible step count follows the chosen setup path. The live region announces the same count once. Single-step setup omits the count.
 
 ## AI choice
 

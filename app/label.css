@@ -99,8 +99,15 @@
 }
 /* Opensky's own pointer. It points up and to the left, like the one people
    know. The margins put its tip on the exact coordinate. */
+/* The pointer owns its transform. Animating scale on the same property
+   would send the tip across the whole screen from the top left. */
+@keyframes pointer-in {
+  from {
+    opacity: 0;
+  }
+}
 .pointer {
-  animation: arrive var(--motion-quick) var(--ease-out);
+  animation: pointer-in var(--motion-quick) var(--ease-out);
   filter: drop-shadow(0 0 7px var(--color-glow))
     drop-shadow(0 0 18px var(--color-glow));
   height: 34px;

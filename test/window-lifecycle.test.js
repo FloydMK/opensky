@@ -70,6 +70,79 @@ function fakeWindow() {
   };
 }
 
+test("repeated moves reuse the visible, protected window", () => {
+  const { Overlay } = require("../app/visibility");
+  const win = fakeWindow();
+  win.hide();
+  const log = [];
+  const show = win.showInactive;
+  win.showInactive = () => {
+    log.push("show");
+    show();
+  };
+  win.setBounds = () => log.push("bounds");
+  win.setContentProtection = (on) => log.push(on);
+  win.webContents = { send: (channel) => log.push(channel) };
+  const layer = new Overlay(
+    win,
+    () => ({}),
+    () => {
+      assert.ok(win.isVisible());
+      log.push("verify");
+      return true;
+    },
+  );
+  for (let i = 0; i < 30; ++i) layer.draw({ action: "pointer", x: i });
+  assert.equal(layer.excluded, true);
+  assert.deepEqual(log.slice(0, 4), ["bounds", true, "show", "verify"]);
+  assert.deepEqual(log.slice(4), Array(30).fill("mark"));
+  log.length = 0;
+  layer.clear();
+  layer.clear();
+  assert.deepEqual(log, [false, "clear"]);
+  assert.equal(layer.excluded, false);
+  log.length = 0;
+  layer.draw({ action: "label" });
+  layer.draw({ action: "box" });
+  assert.deepEqual(log, ["bounds", "show", "mark", "mark"]);
+  log.length = 0;
+  assert.equal(layer.clear(true), true);
+  assert.ok(win.isVisible());
+  layer.draw({ action: "label" });
+  assert.deepEqual(log, ["clear", "mark"]);
+  layer.clear();
+  assert.ok(!win.isVisible());
+  layer.draw({ action: "pointer" });
+  layer.clear(true);
+  assert.ok(
+    !win.isVisible(),
+    "A protected pointer must not be held for a label",
+  );
+  win.destroy();
+  layer.clear();
+  layer.draw({ action: "tap" });
+});
+
+test("capture exclusion is checked on each new pointer appearance", () => {
+  const { Overlay } = require("../app/visibility");
+  const win = fakeWindow();
+  win.setContentProtection = () => {};
+  win.setBounds = () => {};
+  win.webContents = { send() {} };
+  let protectedNow = true;
+  const layer = new Overlay(
+    win,
+    () => ({}),
+    () => protectedNow,
+  );
+  layer.draw({ action: "pointer" });
+  assert.ok(layer.excluded);
+  layer.clear();
+  protectedNow = false;
+  layer.draw({ action: "pointer" });
+  assert.ok(!layer.excluded && layer.pointing);
+});
+
 test("Windows first paint after voice startup keeps the target focused", () => {
   const win = fakeWindow();
   const visibility = new Visibility(win);

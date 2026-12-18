@@ -4,12 +4,13 @@
 // Electron names the display of each screen, except on Windows when it
 // captures without DirectX. There `screen:<number>:0` carries the number
 // Windows gives the display, and `number()` asks Windows for the main one's.
-function primarySource(sources, id, number) {
+function primarySource(sources, id, number, displayCount = sources.length) {
   const only = (list) => (list.length === 1 ? list[0] : null);
   const named = sources.filter((s) => s.display_id === String(id));
   if (named.length) return only(named);
-  if (sources.length <= 1) return only(sources);
-  if (!number || sources.some((s) => s.display_id)) return null;
+  if (!sources.length || sources.some((s) => s.display_id)) return null;
+  if (sources.length === 1 && displayCount === 1) return sources[0];
+  if (!number) return null;
   const main = number();
   if (!Number.isSafeInteger(main)) return null;
   return only(sources.filter((s) => s.id.startsWith(`screen:${main}:`)));
@@ -36,4 +37,11 @@ function createShare(find) {
   };
 }
 
-module.exports = { createShare, primarySource };
+// A change of work area alone (e.g. hiding the taskbar) does not change
+// the identity, pixel grid or orientation of a shared screen.
+function displayKey({ id, bounds, scaleFactor, rotation }) {
+  const { x, y, width, height } = bounds;
+  return [id, x, y, width, height, scaleFactor, rotation].join("/");
+}
+
+module.exports = { createShare, primarySource, displayKey };

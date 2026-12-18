@@ -5,6 +5,7 @@ main {
 }
 header {
   align-items: center;
+  border-bottom: 1px solid var(--color-line);
   display: flex;
   gap: 9px;
   height: 42px;
@@ -16,6 +17,8 @@ header img {
   width: 28px;
 }
 #waiting {
+  color: var(--color-text-2);
+  font-weight: 580;
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -26,12 +29,25 @@ header img {
   width: 56px;
 }
 section {
-  padding: 4px 16px 16px;
+  padding: 12px 16px 16px;
+}
+#title {
+  margin-bottom: 10px;
 }
 #details {
+  background: var(--color-well);
+  border-radius: var(--radius-control);
+  color: var(--color-text);
+  margin: 0 0 12px;
   max-height: 160px;
   overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 10px 12px;
   white-space: pre-wrap;
+  user-select: text;
+}
+#details:focus-visible {
+  outline-offset: -2px;
 }
 #picture {
   background: var(--color-well);
@@ -59,11 +75,26 @@ section {
   transform: translate(-50%, -50%);
   width: 40px;
 }
-#how {
+.guidance {
   color: var(--color-text-2);
+  display: grid;
   font-size: var(--size-caption);
-  padding-top: 12px;
 }
-#how:empty {
-  display: none;
+.guidance p:not(:empty) {
+  grid-area: 1 / 1;
+  padding-top: 10px;
+  overflow-wrap: anywhere;
+}
+.guidance [aria-hidden="true"] {
+  visibility: hidden;
+}
+#scroll-hint {
+  color: var(--color-warn);
+  font-weight: 600;
+}
+@media (forced-colors: active) {
+  #ring {
+    border-color: Highlight;
+    outline: 2px solid Canvas;
+  }
 }

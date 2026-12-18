@@ -3,11 +3,24 @@ const hash = (n) => {
   const s = Math.sin(n * 127.1) * 43758.5453;
   return s - Math.floor(s);
 };
+// Adjacent ridge samples often use the same integer endpoints. Keep only
+// mathematical values in a fixed-size table, independent of the microphone.
+const ridgeIndices = new Float64Array(1024);
+const ridgeValues = new Float64Array(1024);
+function endpoint(i) {
+  const slot = i & 1023;
+  // Both slots start at zero and hash(0) is zero.
+  if (ridgeIndices[slot] !== i) {
+    ridgeIndices[slot] = i;
+    ridgeValues[slot] = hash(i);
+  }
+  return ridgeValues[slot];
+}
 const noise = (x) => {
   const i = Math.floor(x);
   const f = x - i;
   const u = f * f * (3 - 2 * f);
-  return hash(i) * (1 - u) + hash(i + 1) * u;
+  return endpoint(i) * (1 - u) + endpoint(i + 1) * u;
 };
 function ridge(x, seed) {
   let value = 0;
@@ -24,8 +37,11 @@ function ridge(x, seed) {
 function drawWave(canvas, level, time) {
   const ratio = Math.min(2, devicePixelRatio) || 1;
   const { clientWidth: width, clientHeight: height } = canvas;
-  if (!width) return;
-  if (canvas.width !== Math.round(width * ratio)) {
+  if (!width || !height) return;
+  if (
+    canvas.width !== Math.round(width * ratio) ||
+    canvas.height !== Math.round(height * ratio)
+  ) {
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
   }
@@ -67,17 +83,37 @@ class Wave {
     this.target = Math.max(0, Math.min(1, level));
   }
   start() {
-    if (this.frame) return;
+    this.running = true;
+    if (this.hidden || this.frame != null) return;
     const step = (time) => {
-      this.level += (this.target - this.level) * 0.22;
-      drawWave(this.canvas, this.level, this.still.matches ? 0 : time);
+      // Meter motion follows elapsed time, even at 144 Hz. A fractional
+      // deadline avoids slipping to 24 fps on a 120 Hz display.
+      const interval = 1000 / 30;
+      if (this.next == null || time >= this.next - 0.5) {
+        const elapsed = this.last == null ? 1000 / 60 : time - this.last;
+        this.last = time;
+        if (this.next == null || time >= this.next + interval) this.next = time;
+        this.next += interval;
+        this.level +=
+          (this.target - this.level) * (1 - 0.78 ** (elapsed * 0.06));
+        drawWave(this.canvas, this.level, this.still.matches ? 0 : time);
+      }
       this.frame = requestAnimationFrame(step);
     };
     this.frame = requestAnimationFrame(step);
   }
-  stop() {
+  pause() {
     cancelAnimationFrame(this.frame);
-    this.frame = null;
+    this.frame = this.last = this.next = null;
+  }
+  visible(on) {
+    this.hidden = !on;
+    if (!on) this.pause();
+    else if (this.running) this.start();
+  }
+  stop() {
+    this.running = false;
+    this.pause();
     this.level = this.target = 0;
   }
 }

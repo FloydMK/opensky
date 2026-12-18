@@ -9,6 +9,8 @@ module.exports = async function testReplay({ bar, driver, send, check }) {
     scroll: driver.scroll,
     move: driver.move,
     focus: driver.focus,
+    enterHeld: driver.enterHeld,
+    waitForEnterRelease: driver.waitForEnterRelease,
     isFocused: bar.isFocused,
     map: Guard.prototype.map,
     send: bar.webContents.send,
@@ -30,14 +32,37 @@ module.exports = async function testReplay({ bar, driver, send, check }) {
       if (channel !== "ui" || event !== "media")
         return original.send.apply(this, arguments);
       assert.equal(data.kind, "frame");
-      ipcMain.emit("result", {}, data.id, "synthetic frame " + ++frame);
+      const sender = bar.webContents;
+      ipcMain.emit(
+        "result",
+        { sender, senderFrame: sender.mainFrame },
+        data.id,
+        "synthetic frame " + ++frame,
+      );
     };
     // With no other foreground window, Windows can leave the bar focused.
     // Labels still display, but a mixed workflow must stop before any input.
     driver.focus = () => {};
     bar.isFocused = () => true;
+    // send() uses requestSubmit(), without a physical keypress. Test
+    // both paths explicitly so an unrelated Enter on the host desktop
+    // cannot decide which branch the replay exercises.
+    if (process.platform === "win32") driver.enterHeld = () => false;
     await send('save workflow visual ["label Ready"]');
     await check('said==="Saved visual"');
+    if (process.platform === "win32") {
+      let interrupted = false;
+      driver.enterHeld = () => true;
+      driver.waitForEnterRelease = async (options) => {
+        interrupted = options.interrupted();
+        if (interrupted) throw Error("Paused · You took control");
+      };
+      await send("run workflow visual");
+      await check('mode==="paused" && said==="Paused. You took over."');
+      assert.equal(interrupted, true);
+      driver.enterHeld = () => false;
+      driver.waitForEnterRelease = original.waitForEnterRelease;
+    }
     await send("run workflow visual");
     await check('said==="Workflow complete"');
     await send('save workflow mixed ["label Ready","scroll down"]');
@@ -64,6 +89,10 @@ module.exports = async function testReplay({ bar, driver, send, check }) {
     driver.scroll = original.scroll;
     driver.move = original.move;
     driver.focus = original.focus;
+    if (process.platform === "win32") {
+      driver.enterHeld = original.enterHeld;
+      driver.waitForEnterRelease = original.waitForEnterRelease;
+    }
     bar.isFocused = original.isFocused;
     Guard.prototype.map = original.map;
     screen.getCursorScreenPoint = original.cursor;

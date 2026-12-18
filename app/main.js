@@ -85,8 +85,9 @@ const { Presence } = require("./presence");
 const { normalizeBaseUrl } = require("./gateway-url");
 const { Updates } = require("./updates");
 const { permissions, requestMicrophone, OldAccess } = require("./permissions");
-const { compact, BarBounds } = require("./bar-bounds");
+const { compact, BarBounds, steadyBar } = require("./bar-bounds");
 const {
+  Overlay,
   Visibility,
   everywhere,
   letGo,
@@ -110,7 +111,7 @@ const {
 } = require("./controls/review");
 const { paste } = require("./paste");
 const { portalDisplay, portalSource } = require("./gnome");
-const { createShare, primarySource } = require("./share");
+const { createShare, primarySource, displayKey } = require("./share");
 const { Login, LOGIN_FLAG } = require("./login");
 const {
   pointerMode,
@@ -571,6 +572,7 @@ function settings() {
     languages: languageCatalog(),
     preferences: config.preferences || "",
     slow: !!config.slow,
+    steadyBar: steadyBar(config.steadyBar, primary()),
     reviewMode: reviewMode(),
     shareControls: config.shareControls === true,
     // Only these desktops can name their buttons.
@@ -615,12 +617,7 @@ function refreshSettings() {
 }
 // Handlers answer only Opensky's own bar and setup window, never a frame
 // inside them.
-const ours = (event) =>
-  setup?.owns(event) ||
-  (bar &&
-    !bar.isDestroyed() &&
-    event.sender === bar.webContents &&
-    event.senderFrame === bar.webContents.mainFrame);
+const ours = (event) => setup?.owns(event) || fromBar(event);
 function handle(name, fn) {
   setupHandler(name, (event, ...args) => {
     if (!ours(event)) throw Error("Unknown window.");
@@ -1039,15 +1036,13 @@ function watchEscape() {
       escapeTime = now;
     });
 }
-function clearOverlay() {
+function clearOverlay(replacingLabel = false) {
   clearTimeout(clearMarks);
   clearTimeout(pointerTimer);
-  if (overlay && !overlay.isDestroyed()) {
-    overlay.hide();
-    if (pointing) overlay.setContentProtection(false);
-    pointing = false;
-    overlay.webContents.send("clear");
-  }
+  // Keep the empty window for a direct label replacement only. If that
+  // command stalls or fails, retire it even when no new mark arrives.
+  if (overlay?.clear(replacingLabel === true))
+    clearMarks = setTimeout(clearOverlay, 100);
 }
 const sharing = createShare(async () => {
   const selected = driver.gnome && driver.portal.bounds;
@@ -1057,18 +1052,23 @@ const sharing = createShare(async () => {
     thumbnailSize: { width: 0, height: 0 },
   });
   if (!driver.gnome)
-    return primarySource(sources, primary().id, driver.primaryScreen);
+    return primarySource(
+      sources,
+      primary().id,
+      driver.primaryScreen,
+      screen.getAllDisplays().length,
+    );
   return selected === driver.portal.bounds
     ? portalSource(sources, screen.getAllDisplays(), selected)
     : null;
 });
-function cancel() {
+function cancel(replacingLabel = false) {
   // Whisper interrupts at speech onset, before we know the next command.
   guard.reset(numbers.active);
   disarm();
   epoch++;
   ui("cancel");
-  if (!numbers.active) clearOverlay();
+  if (!numbers.active) clearOverlay(replacingLabel);
 }
 function stop(message = "") {
   numbers.clear();
@@ -1171,7 +1171,18 @@ function arm() {
 }
 let requestId = 0;
 const requests = new Map();
-ipcMain.on("result", (_, id, value, error) => requests.get(id)?.(value, error));
+function fromBar(event) {
+  return (
+    bar &&
+    !bar.isDestroyed() &&
+    event.sender === bar.webContents &&
+    event.senderFrame != null &&
+    event.senderFrame === bar.webContents.mainFrame
+  );
+}
+ipcMain.on("result", (event, id, value, error) => {
+  if (fromBar(event)) requests.get(id)?.(value, error);
+});
 async function capture() {
   const output = await driver.monitor();
   const shot = await driver.screenshot(output.name);
@@ -1226,37 +1237,27 @@ async function takeMedia(kind, arg) {
   });
 }
 function mark(s) {
-  if (!overlay || overlay.isDestroyed()) return;
-  if (!overlay.isVisible()) overlay.setBounds(shared().bounds);
-  overlay.showInactive();
-  overlay.webContents.send("mark", s);
+  if (!overlay?.draw(s)) return;
   clearTimeout(clearMarks);
   clearTimeout(pointerTimer);
   if (s.action !== "numbers") clearMarks = setTimeout(clearOverlay, 7000);
 }
 // Opensky's own pointer glides to where it's about to act. It's kept out of
 // screenshots, or the check that nothing changed there would see it.
-let pointing = false,
-  pointerTimer,
-  unseen;
+let pointerTimer, unseen;
 async function showPointer({ x, y }) {
-  if (!overlay || overlay.isDestroyed()) return;
+  const slow = !!config.slow;
+  if (!overlay?.draw({ action: "pointer", x, y, slow })) return;
   clearTimeout(pointerTimer);
   clearTimeout(clearMarks);
-  if (!overlay.isVisible()) overlay.setBounds(shared().bounds);
-  pointing = true;
-  overlay.setContentProtection(true);
-  overlay.showInactive();
-  const slow = !!config.slow;
-  overlay.webContents.send("mark", { action: "pointer", x, y, slow });
   await delay(slow ? 720 : 220);
 }
 function tapPointer() {
-  if (pointing) overlay.webContents.send("mark", { action: "tap" });
+  if (overlay?.pointing) overlay.draw({ action: "tap" });
 }
 // It stays between steps and leaves soon after the work ends.
 function restPointer() {
-  if (!pointing) return;
+  if (!overlay?.pointing) return;
   clearTimeout(pointerTimer);
   pointerTimer = setTimeout(clearOverlay, 900);
 }
@@ -1721,7 +1722,10 @@ function connect() {
     arm,
   }));
 }
-ipcMain.handle("settings", settings);
+ipcMain.handle("settings", (event) => {
+  if (!ours(event)) throw Error("Unknown window.");
+  return settings();
+});
 const links = {
   openai: "https://platform.openai.com/api-keys",
   google: "https://aistudio.google.com/apikey",
@@ -1736,13 +1740,7 @@ handle("getKey", (id) => {
   if (Object.hasOwn(links, id)) return shell.openExternal(links[id]);
 });
 ipcMain.on("resize", (event, width, height) => {
-  if (
-    !bar ||
-    bar.isDestroyed() ||
-    event.sender !== bar.webContents ||
-    !Number.isFinite(width) ||
-    !Number.isFinite(height)
-  )
+  if (!fromBar(event) || !Number.isFinite(width) || !Number.isFinite(height))
     return;
   position({ width, height });
 });
@@ -1753,13 +1751,15 @@ ipcMain.on("stop", (event, reason) => {
   stop();
 });
 ipcMain.on("quit", (event) => {
-  if (event.sender === bar?.webContents) app.quit();
+  if (fromBar(event)) app.quit();
 });
-ipcMain.on("hide", () => {
+ipcMain.on("hide", (event) => {
+  if (!fromBar(event)) return;
   stop();
   if (!bar.isDestroyed()) bar.hide();
 });
-ipcMain.on("audio", (_, bytes) => {
+ipcMain.on("audio", (event, bytes) => {
+  if (!fromBar(event)) return;
   if (setup?.trial) return setup.audio(bytes);
   if (!voice) return;
   // While a question is open, nothing said reaches the AI.
@@ -1767,7 +1767,7 @@ ipcMain.on("audio", (_, bytes) => {
   else live?.audio(bytes);
 });
 ipcMain.handle("voice", async (event, automatic = false) => {
-  if (event.sender !== bar?.webContents) return;
+  if (!fromBar(event)) return;
   // Trying the voice in setup uses the same microphone, and nothing else.
   if (setup?.trial) {
     if (mac) {
@@ -1859,7 +1859,8 @@ async function startListening(requested, automatic) {
   return { capture: !compositor, rate: client.rate || 24000 };
 }
 // Prepare the local CLI during typing. No microphone, frames or prompt are sent.
-ipcMain.on("warm", () => {
+ipcMain.on("warm", (event) => {
+  if (!fromBar(event)) return;
   if (
     waylandOnly ||
     !configured() ||
@@ -1955,7 +1956,7 @@ async function waitInputRelease(token) {
   });
 }
 ipcMain.on("command", (event, input) => {
-  if (event.sender !== bar?.webContents || typeof input !== "string") return;
+  if (!fromBar(event) || typeof input !== "string") return;
   if (!input.trim()) return;
   if (waylandOnly) return waylandCommand(event, input);
   request = input;
@@ -1964,7 +1965,7 @@ ipcMain.on("command", (event, input) => {
 // Buttons in the bar only name a step. They never carry a request or approve.
 let confirmUpdate;
 ipcMain.on("next", (event, act) => {
-  if (event.sender !== bar?.webContents || typeof act !== "string") return;
+  if (!fromBar(event) || typeof act !== "string") return;
   const answer = confirmUpdate;
   confirmUpdate = null;
   answer?.(act === "update");
@@ -2013,7 +2014,7 @@ async function run(input) {
     return;
   }
   if (live) live.interrupt();
-  else cancel();
+  else cancel(process.platform === "win32" && step?.action === "label");
   watchEscape();
   clearTimeout(idleTimer);
   const token = epoch;
@@ -2093,7 +2094,10 @@ function windowFor(file, options) {
     alwaysOnTop: true,
     skipTaskbar: true,
     webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
+      preload: path.join(
+        __dirname,
+        file === "overlay" ? "overlay-preload.js" : "preload.js",
+      ),
       sandbox: true,
       contextIsolation: true,
       backgroundThrottling: false,
@@ -2183,29 +2187,42 @@ else
     // GNOME forgets skipTaskbar when a window hides, then announces that it
     // “is ready” each time it returns. A toolbar never gets that notification.
     const type = driver.gnome ? { type: "toolbar" } : {};
-    overlay = windowFor("overlay", {
+    const layer = windowFor("overlay", {
       focusable: false,
       ...(mac ? { type: "panel" } : type),
       ...primary().bounds,
     });
-    overlay.setIgnoreMouseEvents(true);
+    layer.setIgnoreMouseEvents(true);
+    overlay = new Overlay(
+      layer,
+      () => shared().bounds,
+      process.platform === "win32"
+        ? () => driver.leftOut(layer.getNativeWindowHandle())
+        : null,
+    );
     if (process.platform === "win32") {
-      overlay.setContentProtection(true);
-      const needed = !driver.leftOut(overlay.getNativeWindowHandle());
-      overlay.setContentProtection(false);
-      unseen = new Unseen({ win: overlay, needed, showing: () => pointing });
+      unseen = new Unseen({
+        win: layer,
+        needed: true,
+        showing: () => overlay.pointing && !overlay.excluded,
+      });
     }
     bar = windowFor("bar", {
       ...compact,
       ...(mac ? { type: "panel" } : type),
     });
     toBar = mail(bar.webContents);
+    // Audio and capture must keep running while parked, but drawing needn't.
+    const syncVisibility = () => ui("visible", bar.isVisible());
+    bar.on("show", syncVisibility);
+    bar.on("hide", syncVisibility);
+    bar.webContents.on("did-finish-load", syncVisibility);
     visibility = new Visibility(bar);
     if (waylandOnly)
       bar.on("blur", () => {
         previous = undefined;
       });
-    bar.setBounds(layout.place(primary().workArea, null));
+    bar.setBounds(layout.initial(primary()));
     if (process.platform === "win32")
       stopActiveWatch = watchActiveWindow(bar, () => {
         previous = driver.active();
@@ -2268,15 +2285,37 @@ else
       )
         open();
     });
+    let sharedKey = displayKey(primary());
+    let steady = steadyBar(config.steadyBar, primary());
     function displayChanged() {
       if (bar.isDestroyed()) return;
-      if (busy || reviewing() || numbers.active || numberedEpoch === epoch)
+      const current = primary();
+      const next = displayKey(current);
+      const changed = sharedKey !== next;
+      sharedKey = next;
+      if (
+        busy ||
+        reviewing() ||
+        numbers.active ||
+        numberedEpoch === epoch ||
+        (changed && voice)
+      )
         stop(tr("Display changed. Ask again."));
+      else if (changed) {
+        sharing.end();
+        clearOverlay();
+        ui("releaseDisplay");
+      }
       position();
+      const preferred = steadyBar(config.steadyBar, current);
+      if (preferred !== steady && typeof config.steadyBar !== "boolean")
+        refreshSettings();
+      steady = preferred;
     }
     screen.on("display-metrics-changed", displayChanged);
     screen.on("display-removed", displayChanged);
-    if (waylandOnly) screen.on("display-added", displayChanged);
+    if (waylandOnly || process.platform === "win32")
+      screen.on("display-added", displayChanged);
     // A login launch waits in the tray; the shortcut and tray menu still work.
     bar.once("ready-to-show", () => {
       barReady = true;

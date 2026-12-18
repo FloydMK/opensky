@@ -15,8 +15,8 @@
     <main id="bar" class="surface">
       <form id="command">
         <img src="../assets/icon.svg" alt="" title="Drag to move Opensky" />
-        <canvas id="wave" hidden></canvas>
-        <i id="rec" hidden></i>
+        <canvas id="wave" aria-hidden="true" hidden></canvas>
+        <i id="rec" aria-hidden="true" hidden></i>
         <input
           id="prompt"
           dir="auto"
@@ -26,13 +26,15 @@
           aria-label="Ask Opensky"
         />
         <span id="words" dir="auto" hidden></span>
-        <i id="mark" class="st" hidden></i>
+        <i id="mark" class="st" aria-hidden="true" hidden></i>
         <button id="carry" type="button" class="btn pri sm" hidden>
           Carry on
         </button>
         <button
           id="gear"
           type="button"
+          aria-controls="settings"
+          aria-expanded="false"
           class="rnd"
           title="Settings"
           aria-label="Settings"
@@ -53,6 +55,19 @@
         ></button>
       </form>
       <section id="sheet" hidden></section>
+      <div id="reply-tools" hidden>
+        <button id="copy-reply" type="button">
+          <span id="copy-text"></span>
+        </button>
+        <button
+          id="expand-reply"
+          class="rnd"
+          type="button"
+          aria-controls="sheet"
+          aria-expanded="false"
+        ></button>
+        <button id="close-reply" class="rnd" type="button"></button>
+      </div>
       <section id="settings" hidden></section>
     </main>
     <div id="live" class="sr" role="status"></div>
