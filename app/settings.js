@@ -175,7 +175,9 @@ const pages = {
             ? tr("Heard by {service}", {
                 service: tr(serviceName(prefs.provider)),
               })
-            : tr("Turned into text on {computer}", { computer: here() }),
+            : prefs.fluidVoice
+              ? "Fluid Speech Pro"
+              : tr("Turned into text on {computer}", { computer: here() }),
       ),
       section("ask", tr("Ask before"), tr(askNames[prefs.reviewMode])),
       section(
@@ -372,6 +374,23 @@ const pages = {
           attempt((on) => set("autoListen", on)),
         ),
       hearing(),
+      prefs.voice &&
+        prefs.fluidAvailable &&
+        toggles(
+          "Fluid Speech Pro",
+          tr("Turn off to use Whisper. Audio stays on this PC."),
+          prefs.fluidVoice,
+          attempt((on) => set("fluidVoice", on)),
+        ),
+      prefs.voice &&
+        prefs.fluidVoice &&
+        prefs.autoListen &&
+        tip(
+          tr(
+            "Tap {keys} to talk. Hold to dictate for up to 30 seconds, then release to review.",
+            { keys: prefs.shortcutKeys.join(" + ") },
+          ),
+        ),
     ];
   },
   language() {
@@ -496,7 +515,14 @@ const pages = {
       ];
     return [
       caps(prefs.shortcutKeys),
-      tip(tr("Opens and hides Opensky from any app.")),
+      prefs.voice && prefs.autoListen && prefs.fluidVoice
+        ? tip(
+            tr(
+              "Tap {keys} to talk. Hold to dictate for up to 30 seconds, then release to review.",
+              { keys: prefs.shortcutKeys.join(" + ") },
+            ),
+          )
+        : tip(tr("Opens and hides Opensky from any app.")),
       two(btn("sec", tr("Change"), () => recordShortcut())),
     ];
   },

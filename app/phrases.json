@@ -69,8 +69,8 @@
     "done": "Fet"
   },
   "cs": {
-    "down": ["Přejdi dolů", "Posuň stránku dolů"],
-    "up": ["Přejdi nahoru", "Posuň stránku nahoru"],
+    "down": ["Přejdi dolů", "Posuň stránku dolů", "Posun stránku dolů"],
+    "up": ["Přejdi nahoru", "Posuň stránku nahoru", "Posun stránku nahoru"],
     "calculator": "Otevři kalkulačku",
     "browser": "Otevři prohlížeč",
     "listening": "Poslouchám",

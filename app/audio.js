@@ -4,8 +4,14 @@ class PCM extends AudioWorkletProcessor {
     // Send 20 ms blocks at the AudioContext's native rate for this provider.
     this.chunk = new Int16Array(sampleRate / 50);
     this.offset = 0;
+    this.port.onmessage = ({ data }) => {
+      if (data !== "seal" || this.sealed) return;
+      this.sealed = true;
+      this.port.postMessage({ tail: this.chunk.slice(0, this.offset).buffer });
+    };
   }
   process(inputs) {
+    if (this.sealed) return false;
     for (const sample of inputs[0][0] || []) {
       this.chunk[this.offset++] = Math.max(-1, Math.min(1, sample)) * 32767;
       if (this.offset === this.chunk.length) {

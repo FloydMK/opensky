@@ -1,0 +1,25 @@
+{
+  "revision": "fa588e9f87f1b9ad0ca2e2d8f7eaf84dc3803581",
+  "source": "https://huggingface.co/FluidVoice-Labs/fluid-speech-pro-onnx",
+  "python": {
+    "python.exe": "467014615a5255aca450ae88100dd2caf887da87657f00e3c2171ec44a685aec",
+    "python314.dll": "f1722bd369d79fecbc85f3ed2790c30c330b9413fd74332f95b086e60dfacc2a"
+  },
+  "model": {
+    "config.json": "21565538716b1cb134a096e3df9fa3f27f0470bc09c596d9faa578dc27d945d5",
+    "vocab.txt": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
+    "decoder_joint-model.int8.onnx": "59e3ff4b22b6629bc5a23e627daff7697ec232d2d4e6de50597c907f4038bd29",
+    "encoder-model.int8.onnx": "07ad77459bd3bb165c2c53e978ed1dfd64c6e129b18af2ec5ee38343be1d4451",
+    "decoder_joint-model.int8.onnx.data": "3c7a1e90be06acc16d858b989700cdb51f761c6129a45b0bdc0378f2b40a28a4",
+    "encoder-model.int8.onnx.data": "d2f8bfbb1fa399f207cde85aa3fabee0d67f6730cb31cbf31832c10de69f9c3c"
+  },
+  "wheels": {
+    "onnx_asr-0.13.0-py3-none-any.whl": "086b6b8caf6986e23d80a992dec4066e4427df315345a0bb0f342002861141cd",
+    "onnxruntime-1.32.0-cp314-cp314-win_amd64.whl": "2b08ee990d00ab2ee129c5e039f7339963335a4d76f5bd22bfb4f896ae1cec0a",
+    "numpy-2.5.5-cp314-cp314-win_amd64.whl": "20145b11776d2f7570cd61351b156a51d3a341822282095baa819d87272bc710",
+    "flatbuffers-26.12.11-py3-none-any.whl": "d66fbef33012bcb895eed8254f91ced8c3d5ef4ed6019ae3fe96195edd53e6b3",
+    "packaging-26.4-py3-none-any.whl": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+    "protobuf-7.37.0-cp310-abi3-win_amd64.whl": "ede61b5c93df06bbb412067ea5b07cd150e1eddafe368a4434186947a4ae4522"
+  },
+  "packages": "326cb190328592a9337ca474ec5ec26441d9d37d3b7fd82751809ac2992b95e0"
+}

@@ -26,6 +26,7 @@
           aria-label="Ask Opensky"
         />
         <span id="words" dir="auto" hidden></span>
+        <span id="duration" aria-hidden="true" hidden></span>
         <i id="mark" class="st" aria-hidden="true" hidden></i>
         <button id="carry" type="button" class="btn pri sm" hidden>
           Carry on
@@ -54,6 +55,31 @@
           hidden
         ></button>
       </form>
+      <section id="dictation" hidden>
+        <p id="provisional" dir="auto"></p>
+        <textarea
+          id="transcript"
+          dir="auto"
+          maxlength="4096"
+          rows="3"
+          spellcheck="false"
+          autocomplete="off"
+          hidden
+        ></textarea>
+        <div id="review-actions" hidden>
+          <span id="review-destination"></span>
+          <button
+            type="button"
+            class="btn sec sm"
+            id="discard-transcript"
+          ></button>
+          <button
+            type="button"
+            class="btn pri sm"
+            id="send-transcript"
+          ></button>
+        </div>
+      </section>
       <section id="sheet" hidden></section>
       <div id="reply-tools" hidden>
         <button id="copy-reply" type="button">

@@ -92,8 +92,12 @@ async function conflict(value, platform = process.platform, run) {
 const standards = ["Control+Space", "Alt+Space", "Control+Alt+Space"];
 // Holds the one shortcut that opens Opensky from any app.
 class Hotkey {
-  constructor(globalShortcut, toggle, { platform, run, held } = {}) {
-    Object.assign(this, { globalShortcut, toggle, platform, run, held });
+  constructor(
+    globalShortcut,
+    toggle,
+    { platform, run, held, now = () => performance.now() } = {},
+  ) {
+    Object.assign(this, { globalShortcut, toggle, platform, run, held, now });
     this.platform ??= process.platform;
     this.current = null;
   }
@@ -104,13 +108,31 @@ class Hotkey {
         // Windows can repeat a held shortcut. Only sample its final key,
         // and only from a registered press until release.
         if (this.releaseTimer) return;
-        if (this.held?.(key)) {
-          this.releaseTimer = setInterval(() => {
-            if (!this.held(key)) this.released();
-          }, 20);
-          this.releaseTimer.unref?.();
+        if (!this.held?.(key)) {
+          this.toggle(false);
+          return;
         }
-        this.toggle();
+        const start = this.now();
+        const events = this.toggle(true);
+        let held = false,
+          limited = false;
+        this.releaseTimer = setInterval(() => {
+          const down = this.held(key);
+          const elapsed = this.now() - start;
+          if (down && !held && elapsed >= 320) {
+            held = true;
+            events?.hold?.();
+          }
+          if (!down) {
+            this.released();
+            events?.up?.(held);
+          } else if (!limited && elapsed >= 30000) {
+            limited = true;
+            // Keep suppressing Windows repeat until the physical key is up.
+            events?.limit?.();
+          }
+        }, 20);
+        this.releaseTimer.unref?.();
       });
     } catch {
       return false;

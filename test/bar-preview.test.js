@@ -104,6 +104,8 @@ function loadBar(options = {}) {
         processors.push(this);
       }
     },
+    serviceName: () => "ChatGPT",
+    ArrayBuffer,
     Wave: class {
       start() {}
       stop() {}
@@ -131,6 +133,11 @@ function loadBar(options = {}) {
   };
   const source = fs.readFileSync(path.join(__dirname, "../app/bar.js"), "utf8");
   vm.runInNewContext(source, sandbox, { filename: "bar.js" });
+  if (options.configured)
+    vm.runInContext(
+      'prefs={provider:"chatgpt",voice:true,platform:"win32",onboarded:true,autoListen:true,configured:true,permissions:{mic:"ready"}};settled=true;',
+      sandbox,
+    );
   const text = (node) =>
     typeof node === "string"
       ? node
@@ -147,6 +154,142 @@ function loadBar(options = {}) {
     submit: () => get("command").onsubmit({ preventDefault() {} }),
   };
 }
+
+test("the editable final stays put until accepted, refuses repeat, and allows a retry", async () => {
+  const { ui, get, sent, key } = loadBar({ configured: true });
+  await ui("dictated", { id: 12, text: "Nepiš <b>Nic</b>." });
+  const editor = get("transcript");
+  assert.equal(editor.value, "Nepiš <b>Nic</b>.");
+  assert.equal(editor.hidden, false);
+  editor.value = "Nepiš nic.";
+  const enter = { key: "Enter", preventDefault() {} };
+  editor.onkeydown({ ...enter, isComposing: true });
+  editor.onkeydown({ ...enter, repeat: true });
+  editor.onkeydown({ ...enter, shiftKey: true });
+  assert.deepEqual(sent, []);
+  editor.onkeydown(enter);
+  editor.onkeydown(enter);
+  get("send-transcript").onclick();
+  assert.ok(editor.readOnly);
+  assert.deepEqual(sent, [["command", "Nepiš nic.", 12]]);
+  await ui("submitted", { id: 11, accepted: true });
+  assert.ok(editor.readOnly);
+  await ui("submitted", { id: 12, accepted: false });
+  assert.equal(editor.value, "Nepiš nic.");
+  assert.ok(!editor.readOnly);
+  editor.onkeydown(enter);
+  await ui("submitted", { id: 12, accepted: true });
+  assert.equal(editor.value, "");
+  assert.ok(get("dictation").hidden);
+  assert.equal(sent.length, 2);
+  await ui("reset");
+  await ui("dictated", { id: 13, text: "Cancel me" });
+  key({ key: "Escape", preventDefault() {} });
+  assert.deepEqual(sent.at(-1), ["declineVoice", 13]);
+  assert.equal(editor.value, "");
+});
+test("release stops the microphone before the final pass and never submits a preview", async () => {
+  let stops = 0,
+    flush = 0;
+  const track = {
+    stop() {
+      stops++;
+    },
+  };
+  const { ui, get, processors, sent, submit } = loadBar({
+    configured: true,
+    invoke: async () => ({
+      dictation: 5,
+      rate: 16000,
+      mode: "hold",
+      capture: false,
+    }),
+    getUserMedia: async () => ({
+      getTracks: () => [track],
+      getAudioTracks: () => [track],
+    }),
+  });
+  await submit();
+  const processor = processors[0];
+  processor.port.postMessage = (data) => {
+    assert.equal(data, "seal");
+    flush++;
+  };
+  processor.port.onmessage({ data: new ArrayBuffer(640) });
+  assert.equal(sent[0][2], 5);
+  await ui("dictation", {
+    id: 5,
+    phase: "preview",
+    text: "<button>Delete</button>",
+  });
+  assert.equal(get("provisional").textContent, "<button>Delete</button>");
+  assert.equal(get("provisional").children.length, 0);
+  await ui("dictation", { id: 5, phase: "seal" });
+  assert.equal(stops, 1);
+  assert.equal(flush, 1);
+  processor.port.onmessage({ data: { tail: new ArrayBuffer(6) } });
+  assert.equal(sent[1][1].byteLength, 6);
+  assert.deepEqual(sent[1].slice(2), [5, true]);
+  await ui("dictation", { id: 5, phase: "preview", text: "expired" });
+  assert.ok(!sent.some(([name]) => name === "command"));
+  await ui("reset");
+  assert.equal(get("provisional").textContent, "");
+});
+test("release during a delayed permission request stops late microphone tracks", async () => {
+  let stops = 0;
+  const granted = Promise.withResolvers(),
+    entered = Promise.withResolvers();
+  const { ui, processors, sent, submit } = loadBar({
+    configured: true,
+    invoke: async () => ({
+      dictation: 10,
+      rate: 16000,
+      mode: "hold",
+      capture: false,
+    }),
+    getUserMedia: async () => {
+      entered.resolve();
+      return granted.promise;
+    },
+  });
+  const start = submit();
+  await entered.promise;
+  await ui("dictation", { id: 10, phase: "seal" });
+  assert.equal(sent.at(-1)[1].byteLength, 0);
+  granted.resolve({ getTracks: () => [{ stop: () => stops++ }] });
+  await start;
+  assert.equal(stops, 1);
+  assert.equal(processors.length, 0);
+  await ui("reset");
+});
+
+test("an early hold and release while the voice IPC is outstanding cannot open a late microphone", async () => {
+  const ready = Promise.withResolvers();
+  let mic = 0;
+  const { ui, get, sent } = loadBar({
+    configured: true,
+    invoke: async () => ready.promise,
+    getUserMedia() {
+      mic++;
+      throw Error("unexpected");
+    },
+  });
+  await ui("opened", 19);
+  await ui("dictation", { id: 19, phase: "ready" });
+  await ui("dictation", { id: 19, phase: "hold" });
+  await ui("dictation", { id: 19, phase: "seal" });
+  ready.resolve({ dictation: 19, rate: 16000, mode: "pending" });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(mic, 0);
+  assert.ok(
+    sent.some(
+      ([name, data, id, tail]) =>
+        name === "audio" && !data.byteLength && id === 19 && tail,
+    ),
+  );
+  assert.equal(get("words").textContent, "Finalising locally…");
+  await ui("reset");
+});
 
 test("typing keeps the buttons intact until their actions change", () => {
   const { get, sent } = loadBar();

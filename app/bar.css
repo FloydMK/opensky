@@ -98,6 +98,75 @@
   white-space: nowrap;
 }
 
+/* A fixed reading area keeps the toolbar still between partial results. */
+#bar:has(#dictation:not([hidden])) {
+  transition: none;
+}
+#duration {
+  color: var(--color-ice);
+  font-size: var(--size-caption);
+  font-variant-numeric: tabular-nums;
+  margin-right: 3px;
+  white-space: nowrap;
+}
+#dictation {
+  border-top: 1px solid var(--color-line);
+  padding: 8px 10px 10px;
+}
+#provisional,
+#transcript {
+  border: 0;
+  border-radius: var(--radius-control);
+  display: block;
+  font-size: var(--size-lead);
+  height: 82px;
+  letter-spacing: -0.005em;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  padding: 8px 10px;
+  width: 100%;
+}
+#provisional {
+  color: var(--color-text-2);
+}
+#provisional[data-empty="true"] {
+  color: var(--color-text-3);
+}
+#transcript {
+  background: var(--color-well);
+  caret-color: var(--color-ice);
+  resize: none;
+  user-select: text;
+}
+#transcript:focus-visible {
+  outline: 2px solid var(--color-ice);
+  outline-offset: -1px;
+}
+#review-actions {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  padding-top: 9px;
+}
+#review-destination {
+  color: var(--color-text-2);
+  flex: 1;
+  font-size: var(--size-caption);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding-left: 4px;
+}
+#review-actions button {
+  min-height: 32px;
+}
+#review-actions kbd {
+  font: inherit;
+  font-size: var(--size-caption);
+  margin-left: 7px;
+  opacity: 0.8;
+}
+
 #sheet,
 #settings {
   overflow: auto;

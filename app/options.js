@@ -8,6 +8,7 @@ const options = {
   voice: flag,
   autoListen: flag,
   localVoice: flag,
+  fluidVoice: flag,
   slow: flag,
   steadyBar: flag,
   shareControls: flag,

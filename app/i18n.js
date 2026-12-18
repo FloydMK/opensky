@@ -1,4 +1,19 @@
 const korean = {
+  "Transcribing locally…": "이 기기에서 받아쓰는 중…",
+  "Loading Fluid Speech Pro…": "Fluid Speech Pro 불러오는 중…",
+  "Finalising locally…": "이 기기에서 마무리하는 중…",
+  "Release to review": "손을 떼고 확인하세요",
+  "Voice preview": "음성 미리 보기",
+  "Review transcript": "받아쓴 내용 확인",
+  "Ask {service}": "{service}에 요청",
+  "Turn off to use Whisper. Audio stays on this PC.":
+    "끄면 Whisper를 사용해요. 음성은 이 PC에서만 처리돼요.",
+  "Tap {keys} to talk. Hold to dictate for up to 30 seconds, then release to review.":
+    "{keys}을 짧게 누르면 대화를 시작해요. 길게 누르면 최대 30초까지 받아쓰고 손을 떼면 확인할 수 있어요.",
+  "Fluid Speech Pro couldn’t start. Try Whisper in Voice settings.":
+    "Fluid Speech Pro를 시작할 수 없어요. 음성 설정에서 Whisper를 사용해 보세요.",
+  "Recording stopped at 30 seconds. Try a shorter request.":
+    "30초가 지나 녹음이 중단됐어요. 더 짧게 말씀해 주세요.",
   "Opensky did the first part, but can’t tell if it’s finished. Check the screen, then ask for the next step.":
     "Opensky가 첫 부분을 했지만 끝났는지 알 수 없습니다. 화면을 확인한 뒤 다음 단계를 요청하세요.",
   "Your voice and screen go to {service} until you stop. This can cost money.":
@@ -783,6 +798,21 @@ const korean = {
 };
 
 const simplifiedChinese = {
+  "Transcribing locally…": "正在本地转写…",
+  "Loading Fluid Speech Pro…": "正在加载 Fluid Speech Pro…",
+  "Finalising locally…": "正在本地校对…",
+  "Release to review": "松开按键以检查",
+  "Voice preview": "语音预览",
+  "Review transcript": "检查转写内容",
+  "Ask {service}": "询问 {service}",
+  "Turn off to use Whisper. Audio stays on this PC.":
+    "关闭后使用 Whisper。音频只在这台电脑上处理。",
+  "Tap {keys} to talk. Hold to dictate for up to 30 seconds, then release to review.":
+    "点按 {keys} 开始对话。按住可听写最多 30 秒，松开后检查内容。",
+  "Fluid Speech Pro couldn’t start. Try Whisper in Voice settings.":
+    "无法启动 Fluid Speech Pro。请在语音设置中尝试 Whisper。",
+  "Recording stopped at 30 seconds. Try a shorter request.":
+    "录音已在 30 秒时停止。请缩短请求。",
   "Opensky did the first part, but can’t tell if it’s finished. Check the screen, then ask for the next step.":
     "Opensky 已完成第一部分，但无法确定是否已全部完成。请查看屏幕，然后提出下一步。",
   "Your voice and screen go to {service} until you stop. This can cost money.":
@@ -1572,6 +1602,21 @@ const simplifiedChinese = {
 };
 
 const traditionalChinese = {
+  "Transcribing locally…": "正在本機轉錄…",
+  "Loading Fluid Speech Pro…": "正在載入 Fluid Speech Pro…",
+  "Finalising locally…": "正在本機校對…",
+  "Release to review": "放開按鍵以檢查",
+  "Voice preview": "語音預覽",
+  "Review transcript": "檢查轉錄內容",
+  "Ask {service}": "詢問 {service}",
+  "Turn off to use Whisper. Audio stays on this PC.":
+    "關閉後使用 Whisper。音訊只在這部電腦上處理。",
+  "Tap {keys} to talk. Hold to dictate for up to 30 seconds, then release to review.":
+    "輕按 {keys} 開始對話。按住可聽寫最多 30 秒，放開後檢查內容。",
+  "Fluid Speech Pro couldn’t start. Try Whisper in Voice settings.":
+    "無法啟動 Fluid Speech Pro。請在語音設定中試用 Whisper。",
+  "Recording stopped at 30 seconds. Try a shorter request.":
+    "錄音已在 30 秒時停止。請縮短請求。",
   "Opensky did the first part, but can’t tell if it’s finished. Check the screen, then ask for the next step.":
     "Opensky 已完成第一部分，但無法確定是否已全部完成。請查看螢幕，然後提出下一步。",
   "Your voice and screen go to {service} until you stop. This can cost money.":

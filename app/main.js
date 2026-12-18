@@ -593,9 +593,17 @@ function change(name, value) {
   if (name === "show") applyPresence();
   // These shape a session, so the next request starts a new one.
   if (
-    ["language", "preferences", "speed", "localVoice", "voice"].includes(name)
+    [
+      "language",
+      "preferences",
+      "speed",
+      "localVoice",
+      "fluidVoice",
+      "voice",
+    ].includes(name)
   )
     stop();
+  if (!useFluid() || config.voice === false) fluid?.close();
   refreshSettings();
   return settings();
 }
@@ -648,6 +656,8 @@ function settings() {
     voice: config.voice !== false,
     autoListen: automaticVoice(),
     packagedVoice: !!whisper,
+    fluidAvailable: fluidAvailable(),
+    fluidVoice: useFluid(),
     onboarded: !!config.onboarded,
     setupStep: config.setupStep || "",
     platform: process.platform,
@@ -656,6 +666,90 @@ function settings() {
     permissions: permissionState(),
   };
 }
+// The optional runtime lives beside the packaged app, never in the profile.
+// A device or language without this bundle keeps its existing voice path.
+const { FluidEngine } = require("./fluid-engine");
+const { FluidInput, acceptsFluid, tooLong } = require("./fluid-input");
+const fluidPath =
+  windows && app.isPackaged && process.resourcesPath
+    ? path.join(process.resourcesPath, "fluid")
+    : null;
+const fluid =
+  fluidPath && fs.existsSync(fluidPath) ? new FluidEngine(fluidPath) : null;
+let dictation,
+  draftId,
+  voiceSequence = 0;
+function fluidAvailable() {
+  return acceptsFluid({
+    platform: process.platform,
+    arch: process.arch,
+    bundled: !!fluid,
+    custom: !!process.env.OPENSKY_WHISPER_PORT,
+    direct: hearsDirectly(),
+    provider: provider(),
+    language: languageCode(config.language),
+  });
+}
+function useFluid() {
+  return fluidAvailable() && config.fluidVoice !== false;
+}
+function clearDictation() {
+  dictation?.close();
+  dictation = undefined;
+  draftId = undefined;
+}
+function newDictation(mode) {
+  const id = ++voiceSequence;
+  const current = new FluidInput({
+    id,
+    mode,
+    engine: fluid,
+    conversation: connect,
+    display: (phase, text) => {
+      if (dictation !== current) return;
+      if (phase === "seal") {
+        busy = true;
+        presence?.setToolTip(tr("Transcribing locally…"));
+      }
+      ui("dictation", { id, phase, text });
+    },
+    failed: (message) => {
+      if (dictation !== current) return;
+      if (!current.started) {
+        clearDictation();
+        ui("expired", id);
+        return;
+      }
+      stop();
+      end("note", tr(message));
+    },
+    final: (text) => {
+      if (dictation !== current || !voice || reviewing()) return;
+      // No command, screen or AI until the user accepts this editable result.
+      stop();
+      draftId = id;
+      show({ listen: false, news: false });
+      ui("dictated", { id, text });
+    },
+  });
+  return (dictation = current);
+}
+function shortcutVoice(down) {
+  if (dictation) return stop();
+  const current = newDictation(down ? "pending" : "tap");
+  ui("opened", current.id);
+  if (!down) return;
+  return {
+    hold: () => current.hold(),
+    up: (held) => (held ? current.release() : current.tap()),
+    limit: () => current.fail(tooLong),
+  };
+}
+ipcMain.on("declineVoice", (event, id) => {
+  if (!fromBar(event) || !Number.isSafeInteger(id)) return;
+  if (id === draftId || (id === dictation?.id && !dictation.started))
+    clearDictation();
+});
 function automaticVoice() {
   return listensOnOpen(config, {
     voiceHere: !!whisper,
@@ -934,7 +1028,7 @@ handle("testAccess", async () => {
   if (!busy && !voice) ui("release");
   const state = permissionState();
   if (config.voice !== false && !hearsDirectly() && !linux)
-    await ready("whisper");
+    await (useFluid() ? fluid.start() : ready("whisper"));
   refreshSettings();
   return state;
 });
@@ -958,7 +1052,7 @@ function presenceState() {
   const state = {
     tr,
     keys: labels(shortcut),
-    busy: busy || reviewing(),
+    busy: busy || draftId !== undefined || reviewing(),
     listening: waylandOnly || config.voice === false ? undefined : voice,
     updates: !waylandOnly,
     updateReady: !!updates.ready,
@@ -996,6 +1090,7 @@ function choose(id) {
   if (id === "show") return open();
   // Settings has boxes to type in, such as for a key. While Opensky listens,
   // the bar would give the keyboard back to another app at the first sound.
+  if (draftId !== undefined) return show({ listen: false, news: false });
   if (id === "settings" && voice) stop();
   show({ listen: false });
   if (id === "listen") ui("listen");
@@ -1157,6 +1252,7 @@ function cancel(replacingLabel = false) {
   if (!numbers.active) clearOverlay(replacingLabel);
 }
 function stop(message = "") {
+  clearDictation();
   numbers.clear();
   shortcuts.reset();
   clearTimeout(idleTimer);
@@ -1197,6 +1293,7 @@ function finish(message, kind = "done") {
   busy = false;
   end(kind, message);
   ui("busy", false);
+  if (dictation && voice) ui("releaseDisplay");
   if (!voice) {
     if (!numbers.active) globalShortcut.unregister("Escape");
     ui("release");
@@ -1981,16 +2078,48 @@ ipcMain.on("hide", (event) => {
   stop();
   if (!bar.isDestroyed()) bar.hide();
 });
-ipcMain.on("audio", (event, bytes) => {
+ipcMain.on("audio", (event, bytes, id, tail = false) => {
   if (!fromBar(event)) return;
+  // A stale local packet can never enter a trial, another session or an AI
+  // audio path. While approval is open only the dedicated local answer runs.
+  if (id !== undefined || dictation) {
+    if (
+      !voice ||
+      !dictation ||
+      id !== dictation.id ||
+      typeof tail !== "boolean"
+    )
+      return;
+    if (reviewing()) {
+      if (
+        dictation.mode === "tap" &&
+        !tail &&
+        bytes instanceof ArrayBuffer &&
+        bytes.byteLength === 640
+      )
+        answer?.audio(bytes);
+      return;
+    }
+    return dictation.push(bytes, tail);
+  }
   if (setup?.trial) return setup.audio(bytes);
   if (!voice) return;
   // While a question is open, nothing said reaches the AI.
   if (reviewing()) answer?.audio(bytes);
   else live?.audio(bytes);
 });
-ipcMain.handle("voice", async (event, automatic = false) => {
-  if (!fromBar(event)) return;
+ipcMain.handle("voice", async (event, automatic = false, id) => {
+  if (!fromBar(event) || draftId !== undefined) return;
+  if (
+    id !== undefined &&
+    (!Number.isSafeInteger(id) ||
+      id !== dictation?.id ||
+      !automatic ||
+      !useFluid() ||
+      setup?.active)
+  )
+    return;
+  if (dictation && (id !== dictation.id || dictation.started)) return;
   // Trying the voice in setup uses the same microphone, and nothing else.
   if (setup?.trial) {
     if (mac) {
@@ -2006,12 +2135,12 @@ ipcMain.handle("voice", async (event, automatic = false) => {
   }
   const requested = epoch;
   try {
-    return await startListening(requested, automatic === true);
+    return await startListening(requested, automatic === true, id);
   } catch (error) {
     if (requested === epoch) stop(error.message);
   }
 });
-async function startListening(requested, automatic) {
+async function startListening(requested, automatic, id) {
   if (waylandOnly) throw Error(localOnlyMessage);
   if (config.voice === false) return;
   if (automatic && (!config.onboarded || !automaticVoice())) return;
@@ -2031,6 +2160,24 @@ async function startListening(requested, automatic) {
     });
   if (requested !== epoch) return;
   request = "";
+  if (useFluid() && !setup?.active) {
+    if (voice || busy || reviewing()) return;
+    const current = dictation ?? newDictation("tap");
+    if (id !== undefined && id !== current.id) return;
+    clearTimeout(idleTimer);
+    holding = automatic && bar.isFocused();
+    voice = true;
+    watchEscape();
+    presence?.setToolTip(listeningTip());
+    current.begin();
+    if (current.closed) return;
+    return {
+      capture: false,
+      rate: 16000,
+      dictation: current.id,
+      mode: current.mode,
+    };
+  }
   const client = connect();
   if (requested !== epoch) return;
   if (!client.speech?.recognize) numbers.clear();
@@ -2093,6 +2240,8 @@ ipcMain.on("warm", (event) => {
     waylandOnly ||
     !configured() ||
     provider() !== "chatgpt" ||
+    dictation ||
+    draftId !== undefined ||
     live ||
     busy ||
     voice
@@ -2195,12 +2344,32 @@ async function waitKeys(lifted, { signal, window, ...options }) {
   if (!now || (window && now !== window))
     throw Error("Paused · The target changed. Ask again.");
 }
-ipcMain.on("command", (event, input) => {
+ipcMain.on("command", (event, input, id) => {
   if (!fromBar(event) || typeof input !== "string") return;
   if (!input.trim()) return;
+  const dictated = id !== undefined;
+  if (dictated || draftId !== undefined) {
+    if (
+      !dictated ||
+      id !== draftId ||
+      !bar.isFocused() ||
+      input.length > 4096 ||
+      busy ||
+      voice ||
+      reviewing() ||
+      setup?.active ||
+      !useFluid()
+    ) {
+      if (dictated) ui("submitted", { id, accepted: false });
+      return;
+    }
+    draftId = undefined;
+    ui("submitted", { id, accepted: true });
+  }
+  if (dictation && dictation.mode !== "tap") return;
   if (waylandOnly) return waylandCommand(event, input);
   request = input;
-  return run(input);
+  return run(input, dictated);
 });
 // Buttons in the bar only name a step. They never carry a request or approve.
 let confirmUpdate;
@@ -2236,7 +2405,7 @@ ipcMain.on("next", (event, act) => {
           request,
   );
 });
-async function run(input) {
+async function run(input, dictated = false) {
   acted = false;
   const command = numberCommand(input, numbers.active, config.language);
   if (command === undefined) numbers.clear();
@@ -2286,7 +2455,7 @@ async function run(input) {
       if (token !== epoch) return;
       const { signal } = guard;
       let kind = "done";
-      const result = await runWorkflow(input, false, () => (kind = "reply"));
+      const result = await runWorkflow(input, dictated, () => (kind = "reply"));
       if (token !== epoch || signal.aborted) return;
       // Taking over pauses a workflow like any other request.
       if (result.startsWith("Paused · ")) stop(result);
@@ -2297,7 +2466,7 @@ async function run(input) {
       const result =
         step.action === "numbers"
           ? await navigate(step.command)
-          : await act([step], true);
+          : await act([step], !dictated || !needsReview(step));
       if (token === epoch) {
         shortcuts.completed(step);
         const done = tr("Done");
@@ -2360,6 +2529,8 @@ function windowFor(file, options) {
 }
 function cleanup() {
   hotkey?.released();
+  clearDictation();
+  fluid?.close();
   numbers.clear();
   guard.reset();
   epoch++;
@@ -2502,13 +2673,15 @@ else
         remember,
       });
     }
-    const toggle = () => {
+    const toggle = (down = false) => {
       if (!bar.isVisible() && setup?.pressed()) return;
+      if (draftId !== undefined) return show({ listen: false, news: false });
       // Invoking the shortcut is an explicit request even when the bar is
       // already open. Never start a second listener or approve pending work.
       if (windows && !setup?.active && config.onboarded && automaticVoice()) {
         if (voice || busy || reviewing()) return stop();
         show({ listen: false, news: false });
+        if (useFluid()) return shortcutVoice(down);
         ui("opened", "shortcut");
         return;
       }

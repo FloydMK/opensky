@@ -83,6 +83,11 @@ test("every localized shortcut is exact in automatic and explicit language modes
       }
     }
   }
+  for (const phrase of ["Posun stránku nahoru", "Posun stránku dolů"]) {
+    assert.equal(local("Ne" + phrase, "auto"), undefined);
+    assert.equal(local(phrase + " a klikni", "cs"), undefined);
+    assert.equal(local(phrase, "en"), undefined);
+  }
   assert.equal(local("لا تمرر للأسفل", "ar"), undefined);
   assert.equal(local("افتح المتصفح", "de"), undefined);
   assert.equal(local("مَرِّرْ لِلْأَسْفَلِ", "ar").dy, 600);

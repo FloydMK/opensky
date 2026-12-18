@@ -36,6 +36,7 @@ let size = { width: 240, height: 42 },
   shrink;
 const measure = document.createElement("canvas").getContext("2d");
 function wantedWidth() {
+  if (!$("dictation").hidden) return Math.min(452, screen.availWidth || 452);
   if (reading) return Math.min(464, screen.availWidth || 464);
   if (!$("sheet").hidden || !$("settings").hidden) return 352;
   if (mode === "idle" && (!hint || input.value))
@@ -112,6 +113,130 @@ function actionIcon(button, name, label) {
 const inputState = () =>
   !input.value ? "empty" : input.value.trim() ? "typed" : "space";
 let paintedInput;
+// A provisional line is display-only. The editable result has its own form
+// controls and is never copied into the command field or sent on key repeat.
+const editor = $("transcript");
+let localVoice, reviewId;
+function paintDictation() {
+  const local = localVoice;
+  const reviewing = mode === "draft";
+  const preview = mode === "listening" && (local?.held || local?.preview);
+  const showing = preview || local?.sealing;
+  $("dictation").hidden = !(showing || reviewing);
+  $("provisional").hidden = !showing;
+  $("duration").hidden = !preview || !local?.held;
+  editor.hidden = $("review-actions").hidden = !reviewing;
+  if (showing) {
+    const text =
+      local.preview ||
+      (local.sealing
+        ? tr("Transcribing locally…")
+        : !audioReady
+          ? tr("Starting voice…")
+          : local.warm
+            ? tr("Listening…")
+            : tr("Loading Fluid Speech Pro…"));
+    const area = $("provisional");
+    area.dataset.empty = String(!local.preview);
+    if (area.textContent !== text) {
+      area.textContent = text;
+      area.scrollTop = area.scrollHeight;
+    }
+  }
+}
+function hideTranscript() {
+  sendingDraft = editor.readOnly = false;
+  localVoice = reviewId = undefined;
+  editor.value = "";
+  $("provisional").textContent = "";
+}
+function localEvent({ id, phase, text }) {
+  const local = localVoice;
+  if (local?.id !== id || local.sealing) return;
+  if (phase === "seal") {
+    local.sealing = true;
+    clearTimeout(audioTimer);
+    stream?.getTracks().forEach((t) => t.stop());
+    if (!local.processor) {
+      release();
+      context?.close();
+      context = null;
+      stream = null;
+      sky.send("audio", new ArrayBuffer(0), id, true);
+    } else local.processor.port.postMessage("seal");
+    voice = false;
+    waiting = false;
+    busy = true;
+    show("working", tr("Finalising locally…"));
+    return;
+  }
+  if (phase === "ready") local.warm = true;
+  if (phase === "hold") {
+    local.held = true;
+    waiting = false;
+    $("duration").textContent = "0:00";
+    show("listening", tr("Release to review"));
+    closeSheet();
+  }
+  if (phase === "preview" && mode === "listening") {
+    local.preview = text;
+    waiting = false;
+    if (!local.held) said = tr("Voice preview");
+    closeSheet();
+  }
+  refresh();
+}
+function reviewTranscript({ id, text }) {
+  reviewId = id;
+  editor.value = text;
+  editor.setAttribute("aria-label", tr("Review transcript"));
+  $("review-destination").textContent = tr("Ask {service}", {
+    service: tr(serviceName(prefs.provider)),
+  });
+  $("send-transcript").replaceChildren(tr("Send"), h("kbd", null, "Enter"));
+  $("send-transcript").disabled = !text.trim();
+  $("discard-transcript").replaceChildren(tr("Discard"), h("kbd", null, "Esc"));
+  show("draft", tr("Review transcript"));
+  editor.focus();
+  editor.setSelectionRange?.(text.length, text.length);
+}
+let sendingDraft = false;
+function submitTranscript() {
+  if (mode !== "draft" || sendingDraft || !reviewId || !editor.value.trim())
+    return;
+  sendingDraft = editor.readOnly = $("send-transcript").disabled = true;
+  sky.send("command", editor.value, reviewId);
+}
+function submitted({ id, accepted }) {
+  if (mode !== "draft" || id !== reviewId || !sendingDraft) return;
+  sendingDraft = editor.readOnly = $("send-transcript").disabled = false;
+  if (!accepted) {
+    $("review-destination").textContent = tr("Try again");
+    announce(tr("Try again"));
+    editor.focus();
+    return;
+  }
+  hideTranscript();
+  show("working", tr("Looking…"));
+}
+function discardTranscript() {
+  if (mode !== "draft") return;
+  if (sendingDraft) sky.send("stop");
+  else sky.send("declineVoice", reviewId);
+  hideTranscript();
+  show("idle");
+  input.focus();
+}
+editor.oninput = () => {
+  $("send-transcript").disabled = !editor.value.trim();
+};
+editor.onkeydown = (e) => {
+  if (e.isComposing || e.key !== "Enter" || e.shiftKey) return;
+  e.preventDefault();
+  if (!e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey) submitTranscript();
+};
+$("send-transcript").onclick = submitTranscript;
+$("discard-transcript").onclick = discardTranscript;
 function refresh() {
   paintedInput = inputState();
   const typed = paintedInput === "typed";
@@ -162,7 +287,7 @@ function refresh() {
   // Typing works without a microphone. The button then sends what's written.
   const voiceOff = prefs?.wayland || prefs?.voice === false;
   $("go").hidden =
-    running || recording || ["paused", "done"].includes(mode)
+    running || recording || ["paused", "done", "draft"].includes(mode)
       ? true
       : voiceOff && !typed;
   $("go").classList.toggle("mic", !typed);
@@ -174,9 +299,14 @@ function refresh() {
   );
   if (mode === "listening") wave.start();
   else wave.stop();
+  paintDictation();
   fit();
 }
 function show(next, text = "") {
+  if (localVoice && next !== "listening" && !localVoice.sealing) {
+    localVoice.preview = "";
+    $("provisional").textContent = "";
+  }
   clearTimeout(doneTimer);
   clearInterval(recordTimer);
   mode = next;
@@ -514,6 +644,7 @@ function releaseDisplay() {
 }
 function reset() {
   opened = false;
+  hideTranscript();
   release();
   clearTimeout(audioTimer);
   context?.close();
@@ -524,12 +655,24 @@ function reset() {
   if (!["idle", "done", "paused"].includes(mode)) show("idle");
   refresh();
 }
-async function startVoice(automatic) {
+async function startVoice(automatic, id) {
   const v = version;
-  const session = await sky.invoke("voice", automatic);
-  if (v !== version || !session) return;
+  // Register before IPC. A release can overtake a delayed invoke response.
+  if (id) localVoice = { id, blocks: 0 };
+  const session = await (id
+    ? sky.invoke("voice", automatic, id)
+    : sky.invoke("voice", automatic));
+  if (v !== version || !session) {
+    if (id) sky.send("declineVoice", id);
+    if (v === version && id && localVoice?.id === id) hideTranscript();
+    return;
+  }
   voice = true;
+  if (session.dictation && !id)
+    localVoice = { id: session.dictation, blocks: 0 };
   show("listening");
+  if (session.mode === "hold" || localVoice?.held)
+    localEvent({ id: session.dictation, phase: "hold" });
   const mic = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
   });
@@ -563,16 +706,33 @@ async function startVoice(automatic) {
   if (v !== version) return;
   const processor = new AudioWorkletNode(context, "pcm");
   processor.onprocessorerror = audioFailed;
+  if (localVoice) localVoice.processor = processor;
   processor.port.onmessage = ({ data }) => {
-    if (!voice || v !== version) return;
+    if (v !== version) return;
+    const local = localVoice;
+    if (local?.sealing && data?.tail instanceof ArrayBuffer) {
+      sky.send("audio", data.tail, local.id, true);
+      release();
+      context?.close();
+      context = null;
+      stream = null;
+      local.processor = null;
+      return;
+    }
+    if (!voice && !local?.sealing) return;
     if (data?.byteLength !== rate / 25) return audioFailed();
     lastBlock = performance.now();
     if (!audioReady) {
       audioReady = true;
       refresh();
     }
-    wave.set(loudness(data));
-    sky.send("audio", data);
+    if (!local?.sealing) wave.set(loudness(data));
+    if (local) {
+      if (++local.blocks % 50 === 0 && local.held)
+        $("duration").textContent =
+          "0:" + String(local.blocks / 50).padStart(2, "0");
+      sky.send("audio", data, local.id);
+    } else sky.send("audio", data);
   };
   context
     .createMediaStreamSource(stream)
@@ -583,6 +743,7 @@ async function startVoice(automatic) {
 }
 $("command").onsubmit = async (e) => {
   e.preventDefault();
+  if (reviewId || localVoice?.sealing || localVoice?.held) return;
   if (input.value.trim()) {
     clearTimeout(startErrorTimer);
     closeSheet();
@@ -599,13 +760,13 @@ let starting;
 // Stop clears the bar before a startup error shows. Only a new message or
 // request may replace that error.
 let startErrorTimer;
-async function beginVoice(automatic = false) {
+async function beginVoice(automatic = false, id) {
   if (starting === version) return;
   clearTimeout(startErrorTimer);
   if ($("sheet").dataset.kind === "offer") closeSheet();
   const requested = (starting = version);
   try {
-    await startVoice(automatic);
+    await startVoice(automatic, id);
   } catch (e) {
     // Stop can close the AudioContext while addModule is still loading.
     // A cancelled start must never shut down the next recording.
@@ -623,26 +784,31 @@ let opened = false,
   waiting = false;
 async function listenOnOpen() {
   if (!opened || !settled) return;
-  const shortcut = opened === "shortcut";
+  const id = typeof opened === "number" ? opened : undefined;
+  const shortcut = opened === "shortcut" || !!id;
   opened = false;
+  const decline = () => {
+    if (id) sky.send("declineVoice", id);
+  };
   if (
     !prefs.onboarded ||
     !prefs.configured ||
     !prefs.autoListen ||
     prefs.voice === false
   )
-    return;
-  if (!["ready", "test"].includes(prefs.permissions.mic)) return;
+    return decline();
+  if (!["ready", "test"].includes(prefs.permissions.mic)) return decline();
   if (shortcut && (voice || starting === version)) return sky.send("stop");
-  if (voice || busy || input.value || !$("settings").hidden) return;
-  if (mode !== "idle" && !(shortcut && mode === "done")) return;
+  if (voice || busy || input.value || !$("settings").hidden) return decline();
+  if (mode !== "idle" && !(shortcut && mode === "done")) return decline();
   if (!$("sheet").hidden && !(shortcut && $("sheet").dataset.kind === "reply"))
-    return;
+    return decline();
   waiting = true;
-  await beginVoice(true);
+  await beginVoice(true, id);
 }
 // Typing instead of speaking goes into the bar and stops listening.
 function typeInstead(e) {
+  if (localVoice?.held || localVoice?.sealing || reviewId) return;
   const paused = mode === "paused";
   if (!waiting && !paused && !(mode === "listening" && !said)) return;
   if (e.metaKey || e.ctrlKey || e.altKey || [...e.key].length !== 1) return;
@@ -662,6 +828,13 @@ $("stop").onclick = () => sky.send("stop");
 $("carry").onclick = () => sky.send("next", "carry");
 document.onkeydown = (e) => {
   if (e.isComposing) return;
+  if (mode === "draft") {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      discardTranscript();
+    }
+    return;
+  }
   if (
     e.key === "," &&
     (prefs?.platform === "darwin" ? e.metaKey : e.ctrlKey) &&
@@ -828,14 +1001,28 @@ sky.on("ui", async (name, data) => {
       openSettings(data);
       break;
     case "focus":
-      if ($("settings").hidden) input.focus();
+      if (mode === "draft") editor.focus();
+      else if ($("settings").hidden) input.focus();
+      break;
+    case "dictation":
+      localEvent(data);
+      break;
+    case "submitted":
+      submitted(data);
+      break;
+    case "dictated":
+      reviewTranscript(data);
+      break;
+    case "expired":
+      if (opened === data) opened = false;
       break;
     case "opened":
       // Opening the bar again starts something new.
       if (mode === "paused") show("idle");
       // On a cold start settings may still be loading. A second press
       // cancels the queued request before any microphone can start.
-      if (data === "shortcut")
+      if (Number.isSafeInteger(data)) opened = data;
+      else if (data === "shortcut")
         opened = opened === "shortcut" ? false : "shortcut";
       else opened ||= true;
       listenOnOpen();
@@ -859,6 +1046,7 @@ sky.on("ui", async (name, data) => {
       show("working", data);
       break;
     case "listening":
+      if (localVoice) localVoice.preview = "";
       if (voice) show("listening");
       break;
     case "answering": {
