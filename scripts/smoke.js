@@ -1008,8 +1008,10 @@ app
           const cursor = screen.getCursorScreenPoint;
           const transcript = Promise.withResolvers();
           const keys = [];
+          // A few words, then enough quiet to end a request whose words aren't
+          // known yet.
           const speak = () => {
-            for (let i = 0; i < 17; i++)
+            for (let i = 0; i < 4 + 45; i++)
               ipcMain.emit(
                 "audio",
                 {

@@ -1,6 +1,11 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { compact, BarBounds, steadyBar } = require("../app/bar-bounds");
+const {
+  compact,
+  BarBounds,
+  steadyBar,
+  onlyRoom,
+} = require("../app/bar-bounds");
 
 test("the steady idle bar follows the display until someone chooses", () => {
   const display = {
@@ -150,4 +155,18 @@ test("a disconnected display resets the bar to the primary only when fully offsc
     y: 7,
     ...compact,
   });
+});
+
+test("a Dock or taskbar that makes room isn't a changed display", () => {
+  // Opening an app can do this, also when Opensky opens it.
+  assert.equal(onlyRoom(["workArea"]), true);
+  for (const metrics of [
+    ["bounds", "workArea"],
+    ["scaleFactor", "workArea"],
+    ["rotation"],
+    ["something new"],
+    [],
+    undefined,
+  ])
+    assert.equal(onlyRoom(metrics), false);
 });

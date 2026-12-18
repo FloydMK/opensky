@@ -36,7 +36,8 @@ function desktop(platform) {
       state.frame++;
     },
     press: (key) => state.keys.push([state.focus, key]),
-    type: (text) => state.keys.push([state.focus, text]),
+    // A Mac gets a list of key events.
+    type: (text) => state.keys.push([state.focus, [text].flat().join("")]),
     ...(platform === "win32" && { active: () => state.focus }),
     ...(platform === "linux" && { keyboardTarget: async () => state.focus }),
   };
@@ -47,6 +48,12 @@ function desktop(platform) {
     electron: {
       app: { requestSingleInstanceLock: () => false, quit() {}, on() {} },
       ipcMain,
+      ClipboardItem: class {},
+      clipboard: {
+        write: async () => {
+          state.copied = true;
+        },
+      },
       globalShortcut: { unregister() {}, isRegistered: () => false },
       systemPreferences: { isTrustedAccessibilityClient: () => true },
       screen: {
@@ -107,7 +114,7 @@ function desktop(platform) {
       toBar = (channel, kind, data) => {
         if (kind !== "media") return;
         state.frames.push([state.visible, data.afterHide]);
-        ipcMain.emit("result", {sender: bar.webContents, senderFrame: bar.webContents.mainFrame}, data.id, "frame");
+        ipcMain.emit("result", {sender: bar.webContents, senderFrame: bar.webContents.mainFrame}, data.id, data.kind === "crop" ? "data:image/png;base64,AA==" : "frame");
       };
       config.provider = "chatgpt";
       guard.read = async () => String(state.frame);
@@ -145,6 +152,17 @@ test("Windows provider preparation and live frames keep the protected bar visibl
   ]);
   await desk.media("record", 5);
   assert.deepEqual(desk.frames.at(-1), [true, false]);
+});
+test("a crop keeps Stop visible unless capture exclusion fails", async () => {
+  for (const protectedBar of [true, false]) {
+    const desk = desktop("win32");
+    desk.protected = protectedBar;
+    await desk.act([{ action: "copy_region", x: 100, y: 0, w: 600, h: 500 }]);
+    assert.ok(desk.copied);
+    assert.deepEqual(desk.frames, [[protectedBar, !protectedBar]]);
+    assert.equal(desk.hides, protectedBar ? 0 : 1);
+    assert.ok(desk.visible);
+  }
 });
 test("the review follows a secondary Windows bar without moving the capture or click", async () => {
   const desk = desktop("win32");
@@ -410,3 +428,45 @@ test("linux still stops when the mouse moves, because there is only one", async 
   await assert.rejects(desk.act([tab, tab]), /You took control/);
   assert.equal(desk.keys.length, 1);
 });
+// On Linux the real pointer has to go there first, and links light up under it.
+test("linux compares a click before its own pointer lights the target up", async () => {
+  const desk = desktop("linux");
+  const { move } = desk.driver;
+  desk.driver.move = (p) => {
+    move(p);
+    desk.x = p.x;
+    desk.frame++;
+  };
+  const far = { action: "click", x: 700, y: 500 };
+  await desk.act([far]);
+  assert.deepEqual(desk.clicks, [[700, 500]]);
+  // A target that changed before the pointer set off still stops the click.
+  const other = desktop("linux");
+  other.driver.move = (p) => other.moves.push([p.x, p.y]);
+  const { guard } = other;
+  const { recheck } = guard;
+  guard.recheck = (...args) => (other.frame++, recheck.apply(guard, args));
+  await assert.rejects(other.act([far]), /target changed/);
+  assert.deepEqual([other.moves, other.clicks], [[], []]);
+});
+for (const platform of ["win32", "darwin"])
+  test(
+    platform + " can click what it just pointed at, but not what changed",
+    async () => {
+      const move = { action: "move", x: 700, y: 500 };
+      const far = { action: "click", x: 700, y: 500 };
+      for (const elsewhere of [false, true]) {
+        const desk = desktop(platform);
+        const sent = desk.driver.move;
+        desk.driver.move = (p) => {
+          sent(p);
+          if (!desk.clicks.length) desk.lit ??= desk.frame++;
+        };
+        await desk.guard.observe(String(desk.frame));
+        const act = desk.act([move, elsewhere ? click : far]);
+        if (elsewhere) await assert.rejects(act, /target changed/);
+        else await act;
+        assert.equal(desk.clicks.length, elsewhere ? 0 : 1);
+      }
+    },
+  );

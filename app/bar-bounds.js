@@ -76,4 +76,9 @@ function steadyBar(saved, display, platform = process.platform) {
     Math.min(width, height) * scale >= 2100
   );
 }
-module.exports = { compact, BarBounds, steadyBar };
+// The Dock or the taskbar took or gave back some room, for example for the icon
+// of an app that just opened. Nothing on the display moved, so clicks still
+// land where they should.
+const onlyRoom = (metrics) =>
+  !!metrics?.length && metrics.every((metric) => metric === "workArea");
+module.exports = { compact, BarBounds, steadyBar, onlyRoom };
