@@ -16,6 +16,13 @@ function desktop(platform) {
     approvals: [],
     moves: [],
     clicks: [],
+    visible: true,
+    hides: 0,
+    bar: { x: 380, y: 8, width: 240, height: 42 },
+    atClick: [],
+    atReview: [],
+    frames: [],
+    protected: true,
     x: 500,
   };
   const driver = {
@@ -23,6 +30,7 @@ function desktop(platform) {
     move: (p) => state.moves.push([p.x, p.y]),
     pressing: () => false,
     click(p) {
+      state.atClick.push(state.visible);
       state.clicks.push([p.x, p.y]);
       state.focus = "editor";
       state.frame++;
@@ -43,14 +51,25 @@ function desktop(platform) {
       systemPreferences: { isTrustedAccessibilityClient: () => true },
       screen: {
         getPrimaryDisplay: () => ({ bounds }),
+        getDisplayMatching: (b) => ({ id: b.x < 0 ? 2 : 1, bounds }),
         getCursorScreenPoint: () => ({ x: state.x, y: 500 }),
         dipToScreenPoint: (point) => point,
+        dipToScreenRect: (_, rect) => rect,
       },
     },
     "./native": driver,
     "./linux": { linux: () => driver },
     "./updates": { Updates: class {} },
-    "./controls/platform": { platformAccess: () => ({ close() {} }) },
+    "./controls/platform": {
+      platformAccess: () => ({ close() {}, run: async () => null }),
+    },
+    "./codex": {
+      Subscription: class {
+        constructor(_, client) {
+          return client;
+        }
+      },
+    },
     "./controls/front": {
       ...require("../app/controls/front"),
       frontApp: () => null,
@@ -58,8 +77,10 @@ function desktop(platform) {
     },
     "./controls/review": {
       reviewing: () => false,
+      reviewCount: () => 0,
       patchMatches: (a, b) => a === b,
-      async approve({ step }) {
+      async approve({ step }, tr, { anchor, display }) {
+        state.atReview.push({ visible: state.visible, anchor, display });
         state.approvals.push(step.action);
         if (step.action !== "click") await state.onReview?.();
         return true;
@@ -73,11 +94,25 @@ function desktop(platform) {
   const boot = compileFunction(
     readFileSync(filename, "utf8") +
       `\nconfig = { reviewMode: "all" };
-      bar = { isDestroyed: () => false, isFocused: () => false, webContents: { send() {} } };
-      visibility = { park: () => false, restore() {} };
+      bar = {
+        isDestroyed: () => false, isFocused: () => false, webContents: { send() {} },
+        getBounds: () => state.bar, isVisible: () => state.visible,
+        hide: () => { state.hides++; state.visible = false; },
+        showInactive: () => { state.visible = true; },
+        setContentProtection() {},
+      };
+      visibility = new Visibility(bar, () => state.protected, delay);
+      unseen = new Unseen({ needed: false });
+      bar.webContents.mainFrame = {};
+      toBar = (channel, kind, data) => {
+        if (kind !== "media") return;
+        state.frames.push([state.visible, data.afterHide]);
+        ipcMain.emit("result", {sender: bar.webContents, senderFrame: bar.webContents.mainFrame}, data.id, "frame");
+      };
+      config.provider = "chatgpt";
       guard.read = async () => String(state.frame);
       guard.delay = async () => {};
-      return { act, cancel, stop: () => ipcMain.emit("stop", { sender: bar.webContents }) };`,
+      return { act, cancel, connect, media, guard, stop: () => ipcMain.emit("stop", { sender: bar.webContents }) };`,
     ["require", "process", "state"],
     { filename },
   );
@@ -92,6 +127,95 @@ function desktop(platform) {
 const click = { action: "click", x: 500, y: 500 };
 const type = { action: "type", text: "hello" };
 const press = { action: "press", text: "enter" };
+test("Windows provider preparation and live frames keep the protected bar visible", async () => {
+  const desk = desktop("win32");
+  const client = desk.connect();
+  client.prepare();
+  assert.ok(desk.visible);
+  assert.equal(await client.frame(), "frame");
+  assert.equal(await client.frame(true), "frame");
+  assert.equal(desk.hides, 0);
+  desk.protected = false;
+  assert.equal(await client.frame(), "frame");
+  assert.ok(desk.visible);
+  assert.deepEqual(desk.frames, [
+    [true, false],
+    [true, false],
+    [false, true],
+  ]);
+  await desk.media("record", 5);
+  assert.deepEqual(desk.frames.at(-1), [true, false]);
+});
+test("the review follows a secondary Windows bar without moving the capture or click", async () => {
+  const desk = desktop("win32");
+  desk.bar.x = -400;
+  desk.protected = false;
+  await desk.connect().frame();
+  assert.equal(desk.hides, 0);
+  await desk.act([click]);
+  assert.equal(desk.atReview[0].display.id, 2);
+  assert.equal(desk.atReview[0].anchor.center, -280);
+  assert.deepEqual(desk.clicks, [[500, 500]]);
+});
+test("Windows verifies a number under the bar before bringing it back for review", async () => {
+  const desk = desktop("win32");
+  const item = {
+    x: 490,
+    y: 20,
+    w: 30,
+    h: 20,
+    left: 475,
+    top: 10,
+    role: "button",
+    name: "Search",
+    number: 1,
+    target: { window: "editor", control: { id: "local" } },
+  };
+  const seen = [];
+  desk.guard.access.run = async (method, target) => {
+    seen.push([method, desk.visible]);
+    assert.equal(target.control, item.target.control);
+    if (method === "press") desk.frame++;
+    return true;
+  };
+  await desk.guard.select(item);
+  assert.ok(desk.visible);
+  await desk.act([{ action: "click", x: 490, y: 20 }]);
+  assert.deepEqual(seen, [
+    ["matches", false],
+    ["press", false],
+  ]);
+  assert.ok(desk.visible && desk.atReview[0].visible);
+  assert.deepEqual(desk.clicks, []);
+});
+test("the Windows bar gives way for the covered click only, after review", async () => {
+  const desk = desktop("win32");
+  await desk.act([click, { action: "click", x: 510, y: 20 }, click]);
+  assert.deepEqual(desk.atClick, [true, false, true]);
+  assert.equal(desk.hides, 1);
+  assert.ok(desk.visible);
+  assert.ok(
+    desk.atReview.every(({ visible, anchor }) => visible && anchor.top > 50),
+  );
+  assert.deepEqual(desk.clicks, [
+    [500, 500],
+    [510, 20],
+    [500, 500],
+  ]);
+});
+test("a failed click under the bar leaves Stop reachable and releases the mouse", async () => {
+  const desk = desktop("win32");
+  desk.driver.click = () => {
+    throw Error("synthetic failure");
+  };
+  await assert.rejects(
+    desk.act([{ action: "click", x: 500, y: 20 }]),
+    /synthetic failure/,
+  );
+  assert.equal(desk.hides, 1);
+  assert.ok(desk.visible);
+  assert.ok(desk.moves.length >= 2);
+});
 for (const platform of ["win32", "darwin", "linux"]) {
   for (const step of [type, press]) {
     test(

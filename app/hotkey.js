@@ -92,14 +92,26 @@ async function conflict(value, platform = process.platform, run) {
 const standards = ["Control+Space", "Alt+Space", "Control+Alt+Space"];
 // Holds the one shortcut that opens Opensky from any app.
 class Hotkey {
-  constructor(globalShortcut, toggle, { platform, run } = {}) {
-    Object.assign(this, { globalShortcut, toggle, platform, run });
+  constructor(globalShortcut, toggle, { platform, run, held } = {}) {
+    Object.assign(this, { globalShortcut, toggle, platform, run, held });
     this.platform ??= process.platform;
     this.current = null;
   }
   register(value) {
     try {
-      return this.globalShortcut.register(value, () => this.toggle());
+      const { key } = parse(value, this.platform);
+      return this.globalShortcut.register(value, () => {
+        // Windows can repeat a held shortcut. Only sample its final key,
+        // and only from a registered press until release.
+        if (this.releaseTimer) return;
+        if (this.held?.(key)) {
+          this.releaseTimer = setInterval(() => {
+            if (!this.held(key)) this.released();
+          }, 20);
+          this.releaseTimer.unref?.();
+        }
+        this.toggle();
+      });
     } catch {
       return false;
     }
@@ -118,8 +130,13 @@ class Hotkey {
     }
     return null;
   }
+  released() {
+    clearInterval(this.releaseTimer);
+    this.releaseTimer = null;
+  }
   // While someone presses new keys, the old ones must not hide the window.
   pause() {
+    this.released();
     if (this.current) this.globalShortcut.unregister(this.current);
   }
   resume() {

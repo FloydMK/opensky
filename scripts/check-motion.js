@@ -54,6 +54,53 @@ function trajectory() {
   return { positions, animations: animations.length };
 }
 
+// Measure the actual outline and screen matrix, including the compressed
+// midpoint of a tap. The cursor body must point back onto the display.
+function checkEdges() {
+  const targets = [0, 1, 500, 999, 1000];
+  const pixel = (n, extent) =>
+    Math.min(extent - 1, Math.round((n * extent) / 1000));
+  let worst = 0,
+    outside = 0,
+    samples = 0;
+  for (const x of targets)
+    for (const y of targets) {
+      movePointer({ x, y, instant: true });
+      const path = peak.querySelector("path");
+      const length = path.getTotalLength();
+      for (const tapping of [false, true]) {
+        if (tapping) {
+          tapPointer();
+          for (const fx of path.ownerSVGElement.getAnimations()) {
+            fx.pause();
+            fx.currentTime = 100;
+          }
+        }
+        const m = path.getScreenCTM();
+        const tip = new DOMPoint(68, 26).matrixTransform(m);
+        worst = Math.max(
+          worst,
+          Math.hypot(
+            tip.x - pixel(x, innerWidth),
+            tip.y - pixel(y, innerHeight),
+          ),
+        );
+        for (let i = 0; i <= 64; ++i) {
+          const p = path.getPointAtLength((i * length) / 64).matrixTransform(m);
+          outside = Math.max(
+            outside,
+            -p.x,
+            p.x - innerWidth,
+            -p.y,
+            p.y - innerHeight,
+          );
+        }
+        ++samples;
+      }
+    }
+  return { samples, worst, outside };
+}
+
 function stream(sections) {
   // A long formatted reply, followed by short updates to its last paragraph.
   const lines = Array.from(
@@ -162,6 +209,11 @@ async function check() {
     "(" + trajectory + ")()",
   );
   console.log("Pointer distance from target (DIP)", result);
+  const edges = await overlay.webContents.executeJavaScript(
+    "(" + checkEdges + ")()",
+  );
+  console.log("Pointer edges and tap (DIP)", edges);
+  assert.ok(edges.samples === 50 && edges.worst <= 0.5 && edges.outside < 2);
   const bar = await view("bar", { ...target.bounds, width: 400, height: 360 });
   assert.ok(
     await bar.webContents.executeJavaScript("(" + compareReplies + ")()"),

@@ -57,21 +57,38 @@ class Pointer {
 // screen. Windows 10 can't do that for a see-through window, so it fades there
 // until the picture is taken.
 class Unseen {
-  constructor({ win, needed, showing, delay = wait }) {
-    Object.assign(this, { win, needed, showing, delay, reading: 0 });
+  constructor({ win, needed, showing, exposure, delay = wait }) {
+    Object.assign(this, { win, needed, showing, exposure, delay, reading: 0 });
   }
   async read(picture) {
-    if (!this.needed || !this.showing() || this.win.isDestroyed())
-      return picture();
-    if (!this.reading++) this.win.setOpacity(0);
+    if (!this.needed || this.win.isDestroyed()) return picture();
+    if (!this.showing() && !this.reading) {
+      // An unprotected pointer can appear and disappear while the renderer
+      // is reading a background frame. Discard that frame in either case.
+      const start = this.exposure?.();
+      const result = await picture();
+      if (this.showing() || start !== this.exposure?.())
+        throw Error("Cancelled");
+      return result;
+    }
+    ++this.reading;
     try {
+      if (this.reading === 1) this.win.setOpacity(0);
       // A shared screen sends 24 pictures a second. Wait for a fresh one.
       await this.delay(120);
-      return await picture();
+      return await picture(true);
     } finally {
       if (!--this.reading && !this.win.isDestroyed()) this.win.setOpacity(1);
     }
   }
 }
 
-module.exports = { Pointer, Unseen };
+// A positionless scroll uses the physical mouse. Never project a point from a
+// different display onto the edge of the shared one.
+function withinDisplay(point, bounds) {
+  const x = ((point.x - bounds.x) * 1000) / bounds.width;
+  const y = ((point.y - bounds.y) * 1000) / bounds.height;
+  if (x >= 0 && y >= 0 && x < 1000 && y < 1000) return { x, y };
+}
+
+module.exports = { Pointer, Unseen, withinDisplay };

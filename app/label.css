@@ -99,47 +99,47 @@
 }
 /* Opensky's own pointer. It points up and to the left, like the one people
    know. The margins put its tip on the exact coordinate. */
-/* The pointer owns its transform. Animating scale on the same property
-   would send the tip across the whole screen from the top left. */
-@keyframes pointer-in {
-  from {
-    opacity: 0;
-  }
-}
 .pointer {
-  animation: pointer-in var(--motion-quick) var(--ease-out);
-  filter: drop-shadow(0 0 7px var(--color-glow))
-    drop-shadow(0 0 18px var(--color-glow));
-  height: 34px;
+  --size: 34px;
+  filter: drop-shadow(0 1px 2px var(--color-shadow))
+    drop-shadow(0 0 7px var(--color-glow));
   left: 0;
-  margin: -2px 0 0 -16px;
+  /* The tip is (68, 26) in a (12, 20, 102, 80) viewBox. */
+  margin-left: calc(-56 * var(--size) / 102);
+  margin-top: calc(-6 * var(--size) / 102);
   position: absolute;
   top: 0;
   transition: transform var(--motion-quick) var(--ease-out);
-  width: 34px;
+  width: var(--size);
+}
+.win .pointer {
+  --size: 42px;
+}
+.pointer.instant {
+  transition: none;
 }
 .pointer.slow {
   transition-duration: var(--motion-arrive);
 }
 .pointer svg {
+  display: block;
   overflow: visible;
-  transform: rotate(-38deg);
-  transform-origin: 50% 20%;
-  width: 34px;
+  transform: var(--direction);
+  transform-origin: calc(5600% / 102) 7.5%;
+  width: 100%;
 }
 .pointer.tap svg {
   animation: tap var(--motion-quick);
 }
 .pointer path {
   fill: var(--color-accent);
-  fill-opacity: 0.82;
   stroke: var(--color-primary);
   stroke-linejoin: round;
   stroke-width: 7;
 }
 @keyframes tap {
   50% {
-    transform: rotate(-38deg) scale(0.78);
+    transform: var(--direction) scale(0.78);
   }
 }
 @media (prefers-reduced-motion: reduce) {

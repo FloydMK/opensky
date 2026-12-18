@@ -513,6 +513,7 @@ function releaseDisplay() {
   opening = null;
 }
 function reset() {
+  opened = false;
   release();
   clearTimeout(audioTimer);
   context?.close();
@@ -622,11 +623,21 @@ let opened = false,
   waiting = false;
 async function listenOnOpen() {
   if (!opened || !settled) return;
+  const shortcut = opened === "shortcut";
   opened = false;
-  if (!prefs.onboarded || !prefs.configured || !prefs.autoListen) return;
+  if (
+    !prefs.onboarded ||
+    !prefs.configured ||
+    !prefs.autoListen ||
+    prefs.voice === false
+  )
+    return;
   if (!["ready", "test"].includes(prefs.permissions.mic)) return;
-  if (voice || busy || mode !== "idle" || input.value) return;
-  if (!$("settings").hidden || !$("sheet").hidden) return;
+  if (shortcut && (voice || starting === version)) return sky.send("stop");
+  if (voice || busy || input.value || !$("settings").hidden) return;
+  if (mode !== "idle" && !(shortcut && mode === "done")) return;
+  if (!$("sheet").hidden && !(shortcut && $("sheet").dataset.kind === "reply"))
+    return;
   waiting = true;
   await beginVoice(true);
 }
@@ -707,7 +718,20 @@ function capture() {
   return opening;
 }
 const frameCanvas = document.createElement("canvas");
-async function media(kind, arg, fresh = false) {
+// The decoder may still hold the frame from before the fallback hide.
+function nextFrame() {
+  return new Promise((resolve, reject) => {
+    const handle = video.requestVideoFrameCallback(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+    const timer = setTimeout(() => {
+      video.cancelVideoFrameCallback(handle);
+      reject(Error("No screen image from the desktop."));
+    }, 1200);
+  });
+}
+async function media(kind, arg, fresh = false, afterHide = false) {
   if (fresh) {
     // Bind every GNOME recording to a new verified source. Leave the voice
     // session and any newer recording alone on failure or cancellation.
@@ -720,7 +744,10 @@ async function media(kind, arg, fresh = false) {
     }
   }
   const generation = displayVersion;
+  const continuing = !!opening;
   await capture();
+  if (generation !== displayVersion) throw Error("Cancelled");
+  if (afterHide && continuing) await nextFrame();
   if (generation !== displayVersion) throw Error("Cancelled");
   if (
     display?.getVideoTracks()[0]?.readyState !== "live" ||
@@ -799,7 +826,11 @@ sky.on("ui", async (name, data) => {
       if ($("settings").hidden) input.focus();
       break;
     case "opened":
-      opened = true;
+      // On a cold start settings may still be loading. A second press
+      // cancels the queued request before any microphone can start.
+      if (data === "shortcut")
+        opened = opened === "shortcut" ? false : "shortcut";
+      else opened ||= true;
       listenOnOpen();
       break;
     case "draft":
@@ -884,7 +915,7 @@ sky.on("ui", async (name, data) => {
         sky.send(
           "result",
           data.id,
-          await media(data.kind, data.arg, data.fresh),
+          await media(data.kind, data.arg, data.fresh, data.afterHide),
         );
       } catch (e) {
         sky.send("result", data.id, null, e.message);

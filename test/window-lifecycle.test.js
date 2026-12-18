@@ -70,6 +70,137 @@ function fakeWindow() {
   };
 }
 
+test("a protected bar stays visible throughout reads and unrelated input", async () => {
+  const win = fakeWindow();
+  const events = [];
+  win.setContentProtection = (on) => events.push(on);
+  win.hide = () => assert.fail("bar flickered");
+  const bar = new Visibility(
+    win,
+    () => {
+      events.push("verify");
+      return true;
+    },
+    () => assert.fail("unexpected delay"),
+  );
+  for (let i = 0; i < 10; i++) {
+    await bar.clearFor(null, (hidden) => assert.equal(hidden, false));
+    await bar.clearFor({ x: 480, y: 20 }, (hidden) =>
+      assert.equal(hidden, false),
+    );
+  }
+  assert.deepEqual(events, [true, ...Array(10).fill("verify")]);
+});
+
+test("a click under the bar holds it aside through nested and concurrent reads", async () => {
+  const win = fakeWindow();
+  const started = Promise.withResolvers();
+  const read = Promise.withResolvers();
+  const bar = new Visibility(
+    win,
+    () => true,
+    async () => {},
+  );
+  const action = bar.clearFor({ x: 479, y: 93 }, async (hidden) => {
+    assert.ok(hidden && !win.isVisible());
+    await bar.clearFor(null, () => assert.ok(!win.isVisible()));
+    assert.ok(!win.isVisible());
+    started.resolve();
+    return read.promise;
+  });
+  await started.promise;
+  await assert.rejects(
+    bar.clearFor(null, () => {
+      throw Error("failed");
+    }),
+    /failed/,
+  );
+  assert.ok(!win.isVisible());
+  read.resolve("sent once");
+  assert.equal(await action, "sent once");
+  assert.ok(win.isVisible() && !win.isFocused());
+  assert.equal(bar.parked, false);
+});
+
+test("an unverified exclusion hides only for the read and respects takeover", async () => {
+  const win = fakeWindow();
+  let allowed = true;
+  const bar = new Visibility(
+    win,
+    () => {
+      if (allowed) return true;
+      throw Error("unavailable");
+    },
+    async () => {},
+  );
+  await bar.clearFor(null, () => assert.ok(win.isVisible()));
+  allowed = false;
+  await assert.rejects(
+    bar.clearFor(null, (hidden) => {
+      assert.ok(hidden && !win.isVisible());
+      throw Error("interrupted");
+    }),
+    /interrupted/,
+  );
+  assert.ok(win.isVisible());
+  win.setFocused(true);
+  await assert.rejects(
+    bar.clearFor(null, () => assert.fail("read")),
+    /took control/,
+  );
+  assert.ok(win.isVisible());
+  win.setFocused(false);
+  win.hide();
+  await bar.clearFor(null, () => assert.ok(!win.isVisible()));
+  assert.ok(!win.isVisible());
+});
+
+test("Stop cancels a late input and a stale read cannot restore the next action", async () => {
+  const win = fakeWindow();
+  const gate = Promise.withResolvers();
+  const bar = new Visibility(
+    win,
+    () => false,
+    () => gate.promise,
+  );
+  const late = bar.clearFor({ x: 24, y: 20 }, () => assert.fail("late click"));
+  bar.restore();
+  const next = bar.clearFor(null, () => {
+    bar.forget();
+    return "stale";
+  });
+  gate.resolve();
+  await assert.rejects(late, /Cancelled/);
+  await assert.rejects(next, /Cancelled/);
+  assert.ok(!win.isVisible());
+});
+
+test("marks sent before the overlay has loaded arrive in order, including Stop", () => {
+  const { Overlay } = require("../app/visibility");
+  const win = fakeWindow();
+  const page = new EventEmitter();
+  const events = [];
+  page.send = (name, data) => events.push(data?.action ?? name);
+  win.setContentProtection = () => {};
+  let verified = true;
+  const layer = new Overlay(
+    win,
+    () => ({}),
+    () => verified,
+    mail(page),
+  );
+  layer.draw({ action: "pointer", x: 5, y: 10 });
+  layer.draw({ action: "tap" });
+  assert.equal(layer.needsFade(), false);
+  verified = false;
+  assert.equal(layer.needsFade(), true);
+  layer.clear();
+  assert.deepEqual(events, []);
+  page.emit("did-finish-load");
+  assert.deepEqual(events, ["pointer", "tap", "clear"]);
+  assert.ok(!win.isVisible());
+});
+
 test("repeated moves reuse the visible, protected window", () => {
   const { Overlay } = require("../app/visibility");
   const win = fakeWindow();

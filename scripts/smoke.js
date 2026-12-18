@@ -11,6 +11,7 @@ const {
   BrowserWindow,
   clipboard,
   desktopCapturer,
+  globalShortcut,
   ipcMain,
   nativeImage,
   safeStorage,
@@ -94,6 +95,22 @@ const driver =
     ? require("../app/linux").linux()
     : require("../app/native");
 if (process.platform === "linux") require("../app/linux").linux = () => driver;
+// Exercise the actual registered callbacks without taking any system
+// shortcuts away from an installed copy or from other apps.
+const bindings = new Map();
+if (process.platform === "win32") {
+  driver.shortcutHeld = () => false;
+  Object.assign(globalShortcut, {
+    register(key, fn) {
+      if (bindings.has(key)) return false;
+      bindings.set(key, fn);
+      return true;
+    },
+    isRegistered: (key) => bindings.has(key),
+    unregister: (key) => bindings.delete(key),
+    unregisterAll: () => bindings.clear(),
+  });
+}
 require("../app/codex").Server = class {
   async account() {
     return false;
@@ -132,8 +149,7 @@ app.whenReady().then(() => {
           displayAnswers.push(answer);
           callback(null);
         });
-      if (!denyDisplay) return handler(request, callback);
-      displayRequests++;
+      if (denyDisplay) displayRequests++;
       callback({});
     });
   };
@@ -1108,7 +1124,7 @@ app
       return canvas.captureStream(24)
     }
     const frame=await media('frame')
-    const crop=await media('crop',{x:0,y:0,w:500,h:500})
+    const crop=await media('crop',{x:0,y:0,w:500,h:500},false,true)
     const previousTrack=display.getVideoTracks()[0], voiceVersion=version
     const data=await media('record',1,true)
     const isolated = previousTrack.readyState==='ended' && !display && !opening && version===voiceVersion
@@ -1178,7 +1194,7 @@ app
       assert.equal(items, null);
       driver.typing = () => false;
       console.log("Moving the mouse is fine, and typing takes over");
-      await require("./smoke-workflows")({ bar, driver, send, check });
+      await require("./smoke-workflows")({ bar, overlay, driver, send, check });
     } finally {
       screen.getCursorScreenPoint = originalCursor;
       driver.typing = originalTyping;
@@ -1215,6 +1231,79 @@ app
     );
     assert.match(await feedback.after(centerClick, false), /screen changed/);
     console.log("Local click feedback ignores motion elsewhere");
+    // Keep the production voice IPC handler in place for this shortcut test.
+    // A delayed local health check and microphone let Stop win both races.
+    if (process.platform === "win32") {
+      const originalFetch = global.fetch;
+      const originalFocus = driver.focus;
+      const ready = Promise.withResolvers();
+      const stopped =
+        '!busy && !voice && !stream && !context && !display && mode === "idle"';
+      try {
+        driver.focus = () => {};
+        await run('sky.invoke("set", "autoListen", true)');
+        const invoke = bindings.get((await prefs()).shortcut);
+        const { endpoint } = require("../app/local-services");
+        let checks = 0;
+        global.fetch = async (url) => {
+          assert.equal(url, endpoint("whisper") + "/health");
+          if (!checks++) await ready.promise;
+          return Response.json({ status: "ok" });
+        };
+        await run(`{
+          closeSheet(); closeSettings(); show("idle"); input.value = "";
+          window.micCalls = 0;
+          window.source = new AudioContext();
+          navigator.mediaDevices.getUserMedia = async () => {
+            const mic = window.source.createMediaStreamDestination().stream;
+            if (++window.micCalls === 1) {
+              window.delayedTrack = mic.getAudioTracks()[0];
+              await new Promise(resolve => window.proceed = resolve);
+            }
+            return mic;
+          };
+          navigator.mediaDevices.getDisplayMedia = async () => {
+            const canvas = document.createElement('canvas');
+            canvas.getContext("2d").fillRect(0,0,4,4);
+            return canvas.captureStream(24);
+          };
+          void 0;
+        }`);
+        bar.hide();
+        invoke();
+        await until(() => checks === 1, "the voice health check");
+        await check('busy && !$("stop").hidden');
+        invoke();
+        ready.resolve();
+        await check(stopped + " && starting === undefined && !window.micCalls");
+        assert.ok(bar.isVisible());
+        invoke();
+        await check('voice && typeof window.proceed === "function"');
+        invoke();
+        await check(stopped);
+        await run("window.proceed()");
+        await check(
+          'delayedTrack.readyState === "ended" && starting === undefined',
+        );
+        invoke();
+        await check(
+          "audioReady && voice && !!display && window.micCalls === 2",
+        );
+        invoke();
+        await check(stopped);
+        assert.ok(bar.isVisible());
+        console.log(
+          "Real voice handler with synthetic devices cancels during connection, mic start and listening",
+        );
+      } finally {
+        ready.resolve();
+        global.fetch = originalFetch;
+        driver.focus = originalFocus;
+        await run(
+          'window.proceed?.(); sky.send("stop"); window.source?.close()',
+        );
+      }
+    }
     // Test launch and teardown with a synthetic microphone and no external provider.
     ipcMain.removeHandler("voice");
     let rate = 24000;
@@ -1268,6 +1357,29 @@ app
     ipcMain.removeHandler("settings");
     ipcMain.handle("settings", () => stored);
     console.log("Login launch stays quiet with automatic listening saved");
+    if (process.platform === "win32") {
+      const pending = Promise.withResolvers();
+      ipcMain.removeHandler("settings");
+      ipcMain.handle("settings", () => pending.promise);
+      const loaded = new Promise((resolve) =>
+        bar.webContents.once("did-finish-load", resolve),
+      );
+      bar.reload();
+      await loaded;
+      const invoke = bindings.get(stored.shortcut);
+      invoke();
+      await check('!settled && opened === "shortcut"');
+      invoke();
+      await check("!settled && !opened");
+      pending.resolve(stored);
+      await check("settled && !voice && !opening");
+      assert.equal(voiceCalls, voiceBefore);
+      ipcMain.removeHandler("settings");
+      ipcMain.handle("settings", () => stored);
+      console.log(
+        "A second shortcut cancels cold start before settings resolve",
+      );
+    }
     loaded = new Promise((resolve) =>
       bar.webContents.once("did-finish-load", resolve),
     );
@@ -1307,6 +1419,57 @@ app
     await run('$("stop").click()');
     await check(idle);
     console.log("Automatic listening with synthetic audio and Stop passed");
+    if (process.platform === "win32") {
+      const invoke = bindings.get(stored.shortcut);
+      assert.equal(typeof invoke, "function");
+      const before = voiceCalls;
+      for (const scenario of [
+        "hidden",
+        "focused",
+        "inactive",
+        "done",
+        "reply",
+      ]) {
+        if (scenario === "hidden") bar.hide();
+        if (scenario === "focused") bar.focus();
+        if (scenario === "inactive") bar.blur();
+        if (scenario === "done") await run('show("done", "Done")');
+        if (scenario === "reply") await run('showReply("Previous answer")');
+        invoke();
+        await check(
+          'voice && audioReady && mode === "listening" && !$("stop").hidden',
+        );
+        assert.ok(bar.isVisible());
+        if (scenario === "reply")
+          await check('$("sheet").innerText.includes("Previous answer")');
+        invoke();
+        await check(idle);
+        await run('closeSheet(); show("idle")');
+      }
+      assert.equal(voiceCalls, before + 5);
+      for (const block of [
+        'input.value = "draft"',
+        'prefs.permissions.mic = "denied"',
+        "prefs.voice = false",
+        "prefs.autoListen = false",
+        "openSettings()",
+        'openSheet("notice", document.createElement("p"))',
+      ]) {
+        await run(block + "; void 0");
+        invoke();
+        await run('sky.invoke("settings")');
+        await check(idle);
+        if (block.startsWith("input"))
+          assert.equal(await run("input.value"), "draft");
+        await run(
+          'input.value=""; prefs.voice=true; prefs.autoListen=true; prefs.permissions.mic="ready"; closeSettings(); closeSheet(); show("idle")',
+        );
+      }
+      assert.equal(voiceCalls, before + 5);
+      console.log(
+        "Voice shortcut, Stop, drafts, settings, notices and permissions passed",
+      );
+    }
     // Simulate a worklet rejecting after Stop and a successful restart.
     await run(`{
       const original = AudioWorklet.prototype.addModule;

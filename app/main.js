@@ -17,6 +17,7 @@ const {
 // provider handlers or loading saved auto-listen preferences on any fallback.
 const waylandOnly = process.env.OPENSKY_WAYLAND_LOCAL === "1";
 const linux = process.platform === "linux";
+const windows = process.platform === "win32";
 const driver = linux ? require("./linux").linux() : require("./native");
 const { wayland } = driver;
 if (waylandOnly && !wayland) {
@@ -94,7 +95,7 @@ const {
   mail,
   watchActiveWindow,
 } = require("./visibility");
-const { Pointer, Unseen } = require("./pointer");
+const { Pointer, Unseen, withinDisplay } = require("./pointer");
 const { Guard, needsReview } = require("./controls/guard");
 const { Answer } = require("./controls/answer");
 const { frontApp, frontWindow, settledWindow } = require("./controls/front");
@@ -299,8 +300,40 @@ const shared = () => {
   return display;
 };
 const apiKey = () => readKey(provider(), config, safeStorage, providerEnv);
+function reviewPosition() {
+  if (!windows || !bar?.isVisible())
+    return {
+      display: shared(),
+      anchor: driver.gnome ? undefined : layout.anchor(),
+    };
+  const b = bar.getBounds();
+  // Follow a dragged bar. The capture source and input coordinates still
+  // belong to the shared display.
+  return {
+    display: screen.getDisplayMatching(b),
+    anchor: {
+      center: b.x + b.width / 2,
+      top: b.y + b.height + 6,
+      above: b.y - 6,
+    },
+  };
+}
+function targetPoint({ x, y }, bounds) {
+  return {
+    x:
+      bounds.x +
+      Math.min(bounds.width - 1, Math.round((x * bounds.width) / 1000)),
+    y:
+      bounds.y +
+      Math.min(bounds.height - 1, Math.round((y * bounds.height) / 1000)),
+  };
+}
 const guard = new Guard({
   access: platformAccess(),
+  atControl: windows
+    ? (item, run) =>
+        visibility.clearFor(targetPoint(item, primary().bounds), run)
+    : undefined,
   bounds: () => {
     if (
       compositor ||
@@ -322,8 +355,7 @@ const guard = new Guard({
     const spoken = await canHearAnswer(proposal.signal);
     const allowed = await approve(proposal, tr, {
       locale,
-      display: shared(),
-      anchor: driver.gnome ? undefined : layout.anchor(),
+      ...reviewPosition(),
       globalKeys: !driver.gnome,
       listen: spoken ? listenForAnswer : undefined,
       onEnd: (why, question) => {
@@ -411,7 +443,8 @@ async function navigate(command) {
     return tr("Stop live sharing before showing numbers.");
   const token = (numberedEpoch = epoch);
   try {
-    if (command === "show" || Number.isInteger(command)) visibility.park();
+    if (!windows && (command === "show" || Number.isInteger(command)))
+      visibility.park();
     return tr(await numbers.run(command));
   } finally {
     if (numberedEpoch === token) numberedEpoch = undefined;
@@ -588,10 +621,7 @@ function settings() {
     startAtLoginError: loginStatus.error,
     startedAtLogin,
     voice: config.voice !== false,
-    autoListen: listensOnOpen(config, {
-      voiceHere: !!whisper,
-      direct: hearsDirectly(),
-    }),
+    autoListen: automaticVoice(),
     packagedVoice: !!whisper,
     onboarded: !!config.onboarded,
     setupStep: config.setupStep || "",
@@ -600,6 +630,12 @@ function settings() {
     gnome: !!driver.gnome,
     permissions: permissionState(),
   };
+}
+function automaticVoice() {
+  return listensOnOpen(config, {
+    voiceHere: !!whisper,
+    direct: hearsDirectly(),
+  });
 }
 function hearsDirectly() {
   const id = provider();
@@ -939,11 +975,11 @@ function choose(id) {
 }
 // Opening the bar starts listening. Coming back to one that was only out of
 // the way, or opening it for something else, doesn't.
-async function show({ listen = true } = {}) {
+async function show({ listen = true, news = true } = {}) {
   if (!bar || bar.isDestroyed()) return;
   const opened =
     listen && !bar.isVisible() && !visibility?.parked && !setup?.active;
-  if (visibility) visibility.parked = false;
+  visibility?.forget();
   if (!bar.isFocused()) {
     if (waylandOnly) {
       if (busy) stop();
@@ -957,7 +993,7 @@ async function show({ listen = true } = {}) {
   bar.focus();
   ui("focus");
   if (waylandOnly && previous?.error) problem(previous.error.message);
-  tellNews();
+  if (news) tellNews();
   if (opened && !busy && !voice) ui("opened");
 }
 // The bar stays above other windows, so it would cover GNOME's dialog.
@@ -1195,12 +1231,24 @@ async function capture() {
   if (img.isEmpty()) throw Error("No screen image from the desktop.");
   return img;
 }
-// Every picture of the screen, without Opensky's own pointer in it.
-const media = (kind, arg) =>
-  unseen && kind !== "record"
-    ? unseen.read(() => takeMedia(kind, arg))
-    : takeMedia(kind, arg);
-async function takeMedia(kind, arg) {
+// A protected bar and pointer stay visible throughout the task.
+// Check both windows even for background frames and cropped pictures.
+function media(kind, arg) {
+  // Recordings stay local. Keep their timer and Stop button available even
+  // on older Windows versions that cannot exclude a transparent window.
+  if (!windows || kind === "record") return takeMedia(kind, arg);
+  const token = epoch;
+  return visibility.clearFor(
+    null,
+    (barHidden) =>
+      unseen.read((pointerHidden) => {
+        if (token !== epoch) throw Error("Cancelled");
+        return takeMedia(kind, arg, barHidden || pointerHidden);
+      }),
+    () => primary().bounds,
+  );
+}
+async function takeMedia(kind, arg, afterHide = false) {
   if (driver.gnome && kind === "record") shared();
   if (compositor && kind !== "record") {
     let img = await capture();
@@ -1233,7 +1281,13 @@ async function takeMedia(kind, arg) {
       if (error) reject(Error(error));
       else resolve(value);
     });
-    ui("media", { id, kind, arg, fresh: driver.gnome && kind === "record" });
+    ui("media", {
+      id,
+      kind,
+      arg,
+      afterHide,
+      fresh: driver.gnome && kind === "record",
+    });
   });
 }
 function mark(s) {
@@ -1245,12 +1299,12 @@ function mark(s) {
 // Opensky's own pointer glides to where it's about to act. It's kept out of
 // screenshots, or the check that nothing changed there would see it.
 let pointerTimer, unseen;
-async function showPointer({ x, y }) {
+async function showPointer({ x, y }, instant = false) {
   const slow = !!config.slow;
-  if (!overlay?.draw({ action: "pointer", x, y, slow })) return;
+  if (!overlay?.draw({ action: "pointer", x, y, slow, instant })) return;
   clearTimeout(pointerTimer);
   clearTimeout(clearMarks);
-  await delay(slow ? 720 : 220);
+  if (!instant) await delay(slow ? 720 : 220);
 }
 function tapPointer() {
   if (overlay?.pointing) overlay.draw({ action: "tap" });
@@ -1259,7 +1313,7 @@ function tapPointer() {
 function restPointer() {
   if (!overlay?.pointing) return;
   clearTimeout(pointerTimer);
-  pointerTimer = setTimeout(clearOverlay, 900);
+  pointerTimer = setTimeout(clearOverlay, windows ? 1500 : 900);
 }
 async function openProgram(name) {
   if (folders.includes(name)) {
@@ -1386,11 +1440,9 @@ async function execute(steps, localOnly, resolveStep) {
     // model clicks that omitted a position. Explicit built-in commands keep
     // their existing behavior, including the local scroll shortcut.
     if (!localOnly && a.includes("click") && s.x == null) {
-      const x = ((last.x - bounds.x) * 1000) / bounds.width,
-        y = ((last.y - bounds.y) * 1000) / bounds.height;
-      if (!(x >= 0 && y >= 0 && x < 1000 && y < 1000))
-        throw Error("Pointer outside the primary display.");
-      s = { ...s, x, y };
+      const position = withinDisplay(last, bounds);
+      if (!position) throw Error("Pointer outside the primary display.");
+      s = { ...s, ...position };
     }
     // Bind each key step before review. An earlier click may legitimately
     // select a window, but approval must never transfer to another one.
@@ -1409,13 +1461,15 @@ async function execute(steps, localOnly, resolveStep) {
         throw Error(tr("Paused · The target changed. Ask again."));
     };
     // It arrives while the target is checked, and before any question.
-    const shown =
-      ownPointer && s.x != null && (a === "move" || pointerInput)
-        ? showPointer(s)
-        : null;
+    const p =
+      s.x != null && (a === "move" || pointerInput) && targetPoint(s, bounds);
+    const shown = ownPointer && p ? showPointer(s) : null;
     const before = localOnly
       ? {}
-      : await guard.before(s, check, { requireReview: !!resolveStep });
+      : await guard.before(s, check, {
+          requireReview: !!resolveStep,
+          arriving: windows ? shown : null,
+        });
     if (token !== epoch) throw Error("Cancelled");
     let arrived = false;
     const verify = async () => {
@@ -1480,25 +1534,28 @@ async function execute(steps, localOnly, resolveStep) {
     }
     if (mac && !systemPreferences.isTrustedAccessibilityClient(false))
       throw Error("Allow Accessibility in Settings to control apps.");
-    const p = s.x != null &&
-      (a === "move" || pointerInput) && {
-        x:
-          bounds.x +
-          Math.min(bounds.width - 1, Math.round((s.x * bounds.width) / 1000)),
-        y:
-          bounds.y +
-          Math.min(bounds.height - 1, Math.round((s.y * bounds.height) / 1000)),
-      };
     if (ownPointer && (a === "move" || pointerInput)) {
       // Without a place, it means where the person is pointing.
       const at = p || (await check());
       if (p) last = p;
       await shown;
       await check();
-      if (pointerInput && visibility.park(at)) await delay(35);
-      if (a.includes("click") && !localOnly) await guard.recheck(before, s);
       const send = (place) => {
-        if (a === "scroll") return driver.scroll(s.dy);
+        if (windows && visibility.covers(at))
+          throw Error("Paused · You took control");
+        if (a === "scroll") {
+          if (windows) {
+            // A wheel event has no coordinates. Check where it will go
+            // synchronously, after any waits for the pointer or a drag.
+            const now = screen.getCursorScreenPoint();
+            if (
+              visibility.covers(now) ||
+              (!p && (now.x !== at.x || now.y !== at.y))
+            )
+              throw Error("Paused · You took control");
+          }
+          return driver.scroll(s.dy);
+        }
         tapPointer();
         return driver.click(
           place,
@@ -1506,14 +1563,31 @@ async function execute(steps, localOnly, resolveStep) {
           a === "double_click" ? 2 : 1,
         );
       };
-      if (p && pointerInput) {
-        await pointer.borrow(at, check, send);
-        arrived = true;
-      } else {
-        await pointer.free(check);
-        // Hovering only works while the real pointer stays there.
-        if (pointerInput) await send(pointer.toScreen(at));
-        else await driver.move(pointer.toScreen(at));
+      const perform = async () => {
+        await check();
+        if (a.includes("click") && !localOnly) await guard.recheck(before, s);
+        if (p && pointerInput) {
+          await pointer.borrow(at, check, send);
+          arrived = true;
+        } else {
+          await pointer.free(check);
+          if (pointerInput) {
+            if (windows) {
+              const position = withinDisplay(at, bounds);
+              if (position) await showPointer(position, true);
+              else if (overlay.pointing) clearOverlay();
+            }
+            await send(pointer.toScreen(at));
+          } else {
+            // Hovering only works while the real pointer stays there.
+            await driver.move(pointer.toScreen(at));
+          }
+        }
+      };
+      if (windows && pointerInput) await visibility.clearFor(at, perform);
+      else {
+        if (pointerInput && visibility.park(at)) await delay(35);
+        await perform();
       }
     } else if (p) {
       const start = last;
@@ -1646,9 +1720,9 @@ function connect() {
   let settled;
   function prepare() {
     handBack();
-    if (!reviewing() && visibility.park()) {
+    if (!reviewing() && (windows || visibility.park())) {
       presence?.setToolTip(voice ? listeningTip() : tr("Opensky · Working"));
-      settled = delay(55);
+      if (!windows) settled = delay(55);
     }
   }
   return (live = new Client(key, {
@@ -1791,6 +1865,7 @@ ipcMain.handle("voice", async (event, automatic = false) => {
 async function startListening(requested, automatic) {
   if (waylandOnly) throw Error(localOnlyMessage);
   if (config.voice === false) return;
+  if (automatic && (!config.onboarded || !automaticVoice())) return;
   if (!configured()) {
     setup.open("ai");
     return;
@@ -2112,6 +2187,7 @@ function windowFor(file, options) {
   return win;
 }
 function cleanup() {
+  hotkey?.released();
   numbers.clear();
   guard.reset();
   epoch++;
@@ -2199,12 +2275,14 @@ else
       process.platform === "win32"
         ? () => driver.leftOut(layer.getNativeWindowHandle())
         : null,
+      mail(layer.webContents),
     );
-    if (process.platform === "win32") {
+    if (windows) {
       unseen = new Unseen({
         win: layer,
         needed: true,
-        showing: () => overlay.pointing && !overlay.excluded,
+        showing: () => overlay.needsFade(),
+        exposure: () => overlay.unprotected,
       });
     }
     bar = windowFor("bar", {
@@ -2217,7 +2295,10 @@ else
     bar.on("show", syncVisibility);
     bar.on("hide", syncVisibility);
     bar.webContents.on("did-finish-load", syncVisibility);
-    visibility = new Visibility(bar);
+    visibility = new Visibility(
+      bar,
+      windows ? () => driver.leftOut(bar.getNativeWindowHandle()) : undefined,
+    );
     if (waylandOnly)
       bar.on("blur", () => {
         previous = undefined;
@@ -2249,6 +2330,14 @@ else
     }
     const toggle = () => {
       if (!bar.isVisible() && setup?.pressed()) return;
+      // Invoking the shortcut is an explicit request even when the bar is
+      // already open. Never start a second listener or approve pending work.
+      if (windows && !setup?.active && config.onboarded && automaticVoice()) {
+        if (voice || busy || reviewing()) return stop();
+        show({ listen: false, news: false });
+        ui("opened", "shortcut");
+        return;
+      }
       if (bar.isVisible() && bar.isFocused()) {
         stop();
         bar.hide();
@@ -2256,7 +2345,7 @@ else
         open();
       }
     };
-    hotkey = new Hotkey(globalShortcut, toggle);
+    hotkey = new Hotkey(globalShortcut, toggle, { held: driver.shortcutHeld });
     // GNOME and the Wayland-only mode set their shortcut in the desktop.
     if (!driver.gnome && !waylandOnly)
       hotkey.start(config.shortcut).then((value) => {

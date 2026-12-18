@@ -183,11 +183,16 @@ function approve(
         height - 24,
         Math.max(120, Number.isFinite(size) ? Math.ceil(size) : 200),
       );
+      const placeAbove = top + tall > y + height && anchor?.above - tall >= y;
       panel.setBounds({
         ...panel.getBounds(),
         width,
         height: tall,
-        y: Math.round(Math.max(y, Math.min(top, y + height - tall))),
+        y: Math.round(
+          placeAbove
+            ? anchor.above - tall
+            : Math.max(y, Math.min(top, y + height - tall)),
+        ),
       });
       onVisible?.(true);
       panel.showInactive();

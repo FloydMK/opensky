@@ -1,7 +1,26 @@
+const { setTimeout: wait } = require("node:timers/promises");
+
+function confirmed(check) {
+  try {
+    return check?.() === true;
+  } catch {
+    return false;
+  }
+}
+
 // Only restore a window we parked ourselves. User-initiated hides take priority.
 class Visibility {
-  constructor(win) {
+  constructor(win, checkExclusion, delay = wait) {
     this.win = win;
+    this.checkExclusion = checkExclusion;
+    this.delay = delay;
+    if (checkExclusion) {
+      // Protect the bar before the first paint. Verify the visible handle on
+      // every read, including after a display change or a failed request.
+      try {
+        win.setContentProtection(true);
+      } catch {}
+    }
   }
   // Automatic listening can hand focus back before the first paint on Windows.
   showOnReady(activate, listening, platform = process.platform) {
@@ -9,22 +28,72 @@ class Visibility {
     if (!this.parked && !this.win.isDestroyed() && !this.win.isVisible())
       this.win.showInactive();
   }
+  covers(point) {
+    if (this.win.isDestroyed() || !this.win.isVisible()) return false;
+    if (!point) return true;
+    const b = this.win.getBounds();
+    return (
+      point.x >= b.x &&
+      point.y >= b.y &&
+      point.x < b.x + b.width &&
+      point.y < b.y + b.height
+    );
+  }
   park(point) {
-    if (this.win.isDestroyed() || !this.win.isVisible() || this.win.isFocused())
-      return false;
-    if (point) {
-      const b = this.win.getBounds();
-      if (
-        point.x < b.x ||
-        point.y < b.y ||
-        point.x >= b.x + b.width ||
-        point.y >= b.y + b.height
-      )
-        return false;
-    }
+    if (!this.covers(point) || this.win.isFocused()) return false;
     this.parked = true;
     this.win.hide();
     return true;
+  }
+  // On Windows a protected bar can stay on screen. Only step aside for an
+  // input directly under it or when Windows cannot exclude it from capture.
+  // A nested target check must not bring the bar back over a pending click.
+  async clearFor(point, run, captureBounds) {
+    if (this.win.isDestroyed()) throw Error("Cancelled");
+    if (!this.pending) {
+      if (!this.covers(point)) return run(false);
+      const protectedNow = confirmed(this.checkExclusion);
+      if (!point) {
+        if (protectedNow) return run(false);
+        if (captureBounds) {
+          const b = this.win.getBounds();
+          const d = captureBounds();
+          if (
+            b.x >= d.x + d.width ||
+            b.x + b.width <= d.x ||
+            b.y >= d.y + d.height ||
+            b.y + b.height <= d.y
+          )
+            return run(false);
+        }
+      }
+      if (!this.park(point)) throw Error("Paused · You took control");
+      this.pending = { users: 0, protectedNow };
+    }
+    const ticket = this.pending;
+    ++ticket.users;
+    const check = () => {
+      if (
+        ticket !== this.pending ||
+        this.win.isDestroyed() ||
+        this.win.isVisible()
+      )
+        throw Error("Cancelled");
+    };
+    try {
+      await (ticket.ready ??= this.delay(35));
+      check();
+      // Rechecking a protected target can reuse the latest clean frame.
+      const result = await run(!!point || !ticket.protectedNow);
+      check();
+      return result;
+    } finally {
+      if (!--ticket.users && this.pending === ticket) this.restore();
+    }
+  }
+  forget() {
+    this.parked = false;
+    this.pending = null;
   }
   // Temporarily reveal a bar we hid for capture. Hide it again before
   // rechecking the target, unless the user has taken focus.
@@ -36,7 +105,7 @@ class Visibility {
   }
   restore() {
     if (!this.parked) return;
-    this.parked = false;
+    this.forget();
     if (!this.win.isDestroyed() && !this.win.isVisible())
       this.win.showInactive();
   }
@@ -45,11 +114,26 @@ class Visibility {
 // Change native window state only at the start and end of an appearance.
 // In particular, a run of pointer movements should only update the renderer.
 class Overlay {
-  constructor(win, bounds, excluded) {
+  constructor(
+    win,
+    bounds,
+    excluded,
+    send = (...args) => win.webContents.send(...args),
+  ) {
     this.win = win;
     this.bounds = bounds;
     this.checkExclusion = excluded;
+    this.unprotected = 0;
+    this.send = send;
     this.pointing = this.excluded = false;
+  }
+  needsFade() {
+    if (!this.pointing || this.win.isDestroyed() || !this.win.isVisible())
+      return false;
+    const wasExcluded = this.excluded;
+    this.excluded = confirmed(this.checkExclusion);
+    if (wasExcluded && !this.excluded) ++this.unprotected;
+    return !this.excluded;
   }
   draw(mark) {
     const win = this.win;
@@ -59,18 +143,16 @@ class Overlay {
     const entering = mark.action === "pointer" && (!this.pointing || hidden);
     if (entering) {
       this.excluded = false;
-      win.setContentProtection(true);
+      try {
+        win.setContentProtection(true);
+      } catch {}
       this.pointing = true;
     }
     if (hidden) win.showInactive();
     // Probe the actual visible window, never a guess made on startup.
     // If Windows cannot confirm it, keep the opacity fallback for captures.
-    if (entering && this.checkExclusion) {
-      try {
-        this.excluded = this.checkExclusion() === true;
-      } catch {}
-    }
-    win.webContents.send("mark", mark);
+    if (entering && this.checkExclusion && this.needsFade()) ++this.unprotected;
+    this.send("mark", mark);
     return true;
   }
   clear(replacingLabel = false) {
@@ -79,13 +161,17 @@ class Overlay {
     if (!this.pointing && !win.isVisible()) return;
     if (replacingLabel && !this.pointing) {
       // Avoid tearing down and reallocating a full 4K surface for each label.
-      win.webContents.send("clear");
+      this.send("clear");
       return true;
     }
     win.hide();
-    if (this.pointing) win.setContentProtection(false);
+    if (this.pointing) {
+      try {
+        win.setContentProtection(false);
+      } catch {}
+    }
     this.pointing = this.excluded = false;
-    win.webContents.send("clear");
+    this.send("clear");
   }
 }
 

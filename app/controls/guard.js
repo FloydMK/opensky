@@ -63,6 +63,7 @@ class Guard {
     approve,
     patchMatches,
     showLabel,
+    atControl = (_, run) => run(),
     delay = wait,
     reviewMode = () => "all",
     front = () => null,
@@ -74,6 +75,7 @@ class Guard {
       approve,
       patchMatches,
       showLabel,
+      atControl,
       delay,
       reviewMode,
       front,
@@ -133,10 +135,7 @@ class Guard {
   async inWindow(window, item) {
     if (!window) return false;
     if (item)
-      return (
-        item.target.window === window &&
-        !!(await this.access.run("matches", item.target))
-      );
+      return item.target.window === window && !!(await this.matches(item));
     await this.map();
     return (await this.looked) === window;
   }
@@ -151,11 +150,20 @@ class Guard {
     );
     return snapshot.then((s) => (bounds ? controlMap(s, bounds) : []));
   }
+  // WindowFromPoint can otherwise see the toolbar instead of the selected
+  // button. Keep the original target identity and cancellation signal.
+  matches(item) {
+    const { signal } = this;
+    return this.atControl(item, () => {
+      signal.throwIfAborted();
+      return this.access.run("matches", item.target);
+    });
+  }
   // Bind the review to the exact control shown, even when several have
   // the same name. Never replace it with a new snapshot at this position.
   async select(item) {
     const { signal } = this;
-    if (!(await this.access.run("matches", item.target))) stale();
+    if (!(await this.matches(item))) stale();
     signal.throwIfAborted();
     const frame = await this.read();
     signal.throwIfAborted();
@@ -170,7 +178,7 @@ class Guard {
     if (
       !item ||
       signal.aborted ||
-      !(await this.access.run("matches", item.target)) ||
+      !(await this.matches(item)) ||
       signal.aborted
     )
       return false;
@@ -200,7 +208,7 @@ class Guard {
     this.cached = null;
     return cached && performance.now() - cached.at < 180 ? cached.frame : null;
   }
-  async before(step, check, { requireReview = false } = {}) {
+  async before(step, check, { requireReview = false, arriving } = {}) {
     const { signal, observation } = this;
     this.cached = null;
     signal.throwIfAborted();
@@ -254,16 +262,17 @@ class Guard {
       if (words && !(await this.inWindow(await typed.window, item))) stale();
       signal.throwIfAborted();
     }
-    // A target must still look as it did in the proposal after confirmation.
-    // This also protects unlabelled controls and apps with no accessibility API.
-    {
+    // Let the pointer arrive and the bar move aside before the final
+    // comparison. Never introduce a wait between that check and activation.
+    const press = item && centerButton(step, item);
+    const commit = async () => {
+      signal.throwIfAborted();
       const now = await this.read();
       signal.throwIfAborted();
       if (!this.patchMatches(frame, now, step)) stale();
-    }
-    await check();
-    if (!item) return { frame };
-    if (centerButton(step, item)) {
+      await check();
+      if (!item) return { frame };
+      if (!press) return { frame, target: item.target };
       // Native activation can await a slow app. Preserve takeover while it runs.
       let paused;
       const poll = setInterval(
@@ -292,8 +301,14 @@ class Guard {
           "Paused · Couldn’t confirm this button. No second click was sent.",
         );
       return { pressed: true };
+    };
+    if (!press) return commit();
+    if (arriving) {
+      await arriving;
+      signal.throwIfAborted();
+      await check();
     }
-    return { frame, target: item.target };
+    return this.atControl(item, commit);
   }
   async recheck({ target, frame }, step) {
     const { signal } = this;

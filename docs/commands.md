@@ -101,7 +101,11 @@ Focus a scratch document before testing. Commands use the active application's k
 
 ## Your mouse and Opensky
 
-On Mac and Windows, Opensky has its own blue pointer. It shows where Opensky is about to act. Keep using your mouse. Moving it doesn’t pause anything. On Windows 10, the blue pointer blinks when Opensky looks at the screen.
+On Mac and Windows, Opensky has its own blue pointer. It shows where Opensky is about to act. You can keep using your mouse. On Windows a scroll without a destination uses the current mouse position. If you move away just before the scroll, Opensky pauses to avoid scrolling another window.
+
+The Windows bar stays in view while Opensky works. It briefly moves out of the way if it covers a target. If Windows cannot leave the bar or the pointer out of a screen image, the affected window can briefly disappear for that image. A local recording keeps **Stop** available, so it may include those controls on systems without capture exclusion.
+
+With **Settings → Voice → Start listening when Opensky opens** enabled, press the Windows shortcut to speak even if the bar is already open. Press it again to stop. Finish editing a draft or close Settings first. Opening at login stays quiet.
 
 - **Buttons it can press directly** don’t involve your mouse at all.
 - **Other clicks and scrolling** borrow your mouse for a few hundredths of a second, then put it back. If you’re holding a mouse button, Opensky waits up to 5 seconds for you to let go, then pauses.

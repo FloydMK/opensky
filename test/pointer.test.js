@@ -1,6 +1,17 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { Pointer, Unseen } = require("../app/pointer");
+const { Pointer, Unseen, withinDisplay } = require("../app/pointer");
+
+test("the blue pointer follows a positionless scroll only on the shared display", () => {
+  const bounds = { x: -2560, y: 100, width: 2560, height: 1440 };
+  assert.deepEqual(withinDisplay({ x: -1280, y: 820 }, bounds), {
+    x: 500,
+    y: 500,
+  });
+  assert.deepEqual(withinDisplay({ x: -2560, y: 100 }, bounds), { x: 0, y: 0 });
+  assert.equal(withinDisplay({ x: 0, y: 800 }, bounds), undefined);
+  assert.equal(withinDisplay({ x: -40, y: 1540 }, bounds), undefined);
+});
 
 // One real pointer, moved by Opensky and by a hand. No desktop.
 function desk({ hand = () => {}, pressing = () => false } = {}) {
@@ -111,6 +122,21 @@ test("it waits for a drag to end, and gives up without touching the mouse", asyn
   assert.deepEqual(stuck.log, []);
 });
 
+test("a background frame is discarded if an unprotected pointer briefly appeared", async () => {
+  let exposure = 0;
+  const unseen = new Unseen({
+    win: { isDestroyed: () => false },
+    needed: true,
+    showing: () => false,
+    exposure: () => exposure,
+  });
+  const read = Promise.withResolvers();
+  const pending = unseen.read(() => read.promise);
+  ++exposure;
+  read.resolve("stale frame");
+  await assert.rejects(pending, /Cancelled/);
+  assert.equal(await unseen.read(() => "clean"), "clean");
+});
 test("it fades its pointer for a picture where Windows can't leave it out", async () => {
   const log = [];
   const win = {

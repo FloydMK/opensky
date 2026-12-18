@@ -210,6 +210,27 @@ test("Chinese pointing leaves ambiguous, stale and compound requests alone", asy
   assert.equal(await guard.point("指出静音按钮", "fr"), false);
   assert.equal(reads, 0);
 });
+test("native buttons are checked again after the pointer arrives, even after approval", async () => {
+  for (const changed of [false, true]) {
+    const screen = [];
+    const { guard, events } = setup({ screen });
+    await guard.observe("before");
+    const arrival = Promise.withResolvers();
+    const action = guard.before(click, noop, { arriving: arrival.promise });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(events, ["ask"]);
+    events.push("arrived");
+    screen.push(changed ? "changed" : "before");
+    arrival.resolve();
+    if (changed) {
+      await assert.rejects(action, /changed/);
+      assert.deepEqual(events, ["ask", "arrived"]);
+    } else {
+      assert.deepEqual(await action, { pressed: true });
+      assert.deepEqual(events, ["ask", "arrived", "press"]);
+    }
+  }
+});
 test("centered navigation buttons require approval before native activation", async () => {
   const { guard, events } = setup({ screen: ["before", "after"] });
   await guard.observe("before");

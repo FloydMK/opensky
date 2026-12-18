@@ -297,9 +297,9 @@ They appear in 500 ms, take no clicks and are left out of Opensky’s own screen
 
 `#cur` · see `practice-1`, `bar-pointer`
 
-The logo’s peak as a pointer, 34 across. Blue and slightly see-through with a glow, so nobody mistakes it for their own. It shows where Opensky is about to act, glides there before the click, and dips as it presses.
+The logo’s peak as a pointer, 42 logical pixels across on Windows and 34 on Mac. A white outline and a small dark shadow keep the solid blue fill visible over light and dark windows. It glides towards a click and dips as it presses. Near a display edge it turns inwards around the same tip.
 
-People keep their own pointer and can use it while Opensky works. Moving the mouse never stops anything. The pointer stays between steps and leaves just after the last one. It’s left out of screenshots. With Reduce Motion it appears in place.
+People keep their own pointer and can use it while Opensky works. The blue pointer stays between steps and on Windows lingers for 1.5 seconds after the last one. Stop clears it immediately. With Reduce Motion it appears in place.
 
 A Mac and Windows have one real pointer. When a button can’t be pressed directly, Opensky borrows it for a moment, clicks, and puts it back. On Linux it still drives the real one, so there’s no second pointer and moving the mouse pauses.
 

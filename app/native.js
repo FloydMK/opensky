@@ -146,6 +146,12 @@ function windows() {
     typing: () => windowsTyping(held),
     pressing: () => [1, 2, 4].some((button) => held(button) < 0),
     enterHeld: () => held(13) < 0,
+    shortcutHeld(key) {
+      const code = /^F\d+$/.test(key)
+        ? 111 + Number(key.slice(1))
+        : keys[key.toLowerCase()]?.[1];
+      return code !== undefined && held(code) < 0;
+    },
     // The number Windows gives the main display, or null if that's unclear.
     // Chromium numbers the screens it captures in the same order.
     primaryScreen() {

@@ -78,7 +78,7 @@ Some topics have their own document, and this guide links to it instead of repea
 | [Live conversation](#your-ai) | ✅ | ✅ | ✅ | Google, OpenAI and OpenRouter keys |
 | [Speech included in the app](#voice) | ✅ | 🟡 | ➖ | On Linux, [add Whisper](docs/local.md#add-voice-with-whisper) or let the AI hear you |
 | [Built-in commands](#built-in-commands) | ✅ | ✅ | ✅ | niri and Sway only have four |
-| [Its own pointer](#clicking-and-typing) | ✅ | ✅ | ➖ | On Linux it moves your real pointer. On Windows 10 its pointer blinks |
+| [Its own pointer](#clicking-and-typing) | ✅ | ✅ | ➖ | On Linux it moves your real pointer. Windows can briefly hide the blue pointer if it can’t exclude it from a picture. |
 | [Asking first](#asking-first) | ✅ | ✅ | ✅ | |
 | [Saying “Allow”](#asking-first) | ✅ | ✅ | 🟡 | Needs Whisper on Linux |
 | [Pointing things out](#pointing-things-out) | ✅ | ✅ | ✅ | |
@@ -374,7 +374,7 @@ Press <kbd>Ctrl</kbd> + <kbd>Space</kbd> (<kbd>⌃</kbd> <kbd>Space</kbd> on a M
 | **BAR-1** | **Stop** is in the same place whenever Opensky is listening, working, recording or waiting. |
 | **BAR-2** | The bar says what it’s doing, but never shows the words it’s typing. |
 | **BAR-3** | It gives the keyboard back to the window you came from before it acts there. |
-| **BAR-4** | It hides itself while Opensky looks at the screen or clicks below it, and then comes back. If you hid it, it stays hidden. |
+| **BAR-4** | On Windows the bar stays visible while Opensky works. It briefly steps aside for a covered target or a picture that would include it. If you hid it, it stays hidden. |
 | **BAR-5** | The bar can’t approve anything. Questions have their own window. |
 | **BAR-6** | If something goes wrong, your request is kept, so you don’t have to say it again. |
 | **BAR-7** | Everything in it works with the keyboard and has a name for screen readers. |
@@ -651,7 +651,7 @@ If you name a button exactly, Opensky looks for it on your computer first. An AI
 | **MARK-3** | If two things have the same name, Opensky doesn’t pick one by itself. |
 | **MARK-4** | A mark doesn’t cover what it points at. |
 
-The pointer fades in close to its destination. On Windows, consecutive local labels can reuse the transparent window while clearing its previous text immediately. Stop still hides it. To check pointer placement and compare incremental replies with full rendering, run `node scripts/start.js scripts/check-motion.js` after preparing the [development copy](CONTRIBUTING.md#run-a-local-copy). The test uses synthetic text and hidden windows.
+The pointer starts close to its destination and turns inwards at the edges. On Windows it appears at your mouse for a scroll without a destination on the shared display. Consecutive local labels can reuse the transparent window while clearing its previous text immediately. Stop still hides it. To check pointer placement and compare incremental replies with full rendering, run `node scripts/start.js scripts/check-motion.js` after preparing the [development copy](CONTRIBUTING.md#run-a-local-copy). The test uses synthetic text and hidden windows.
 
 ### Screens
 
@@ -819,6 +819,8 @@ Settings open inside the bar, one page at a time. There’s no Save button, exce
 Opensky lives where you’d look for it: in the menu bar and the Dock on a Mac, or in the tray and the taskbar on Windows. The menu says what’s going on and has the few things people open it for. If something needs you, that comes first.
 
 The shortcut is Ctrl + Space. If that isn’t free, Opensky tries Alt + Space and then Ctrl + Alt + Space. On GNOME with Wayland, Hyprland, niri and Sway, people set the shortcut [in their desktop](docs/linux.md).
+
+On Windows, with **Voice → Start listening when Opensky opens** enabled, the shortcut starts listening even when the bar is already open. Press it again to stop. Holding the keys counts as one press. Drafts, settings and pending decisions take priority. A shortcut can cancel work but cannot approve it.
 
 ### Rules
 

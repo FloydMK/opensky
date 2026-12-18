@@ -34,23 +34,37 @@ function drawLine(el, x, y, w, h) {
 // Opensky's own pointer, the peak of its logo. The tip is the exact place. It
 // glides there from where it last was, and dips as it presses.
 let peak;
-function movePointer({ x, y, slow }) {
-  const at = `translate(${(x * innerWidth) / 1000}px, ${(y * innerHeight) / 1000}px)`;
+function movePointer({ x, y, slow, instant }) {
+  // Match the native input coordinates, including the last addressable pixel.
+  const pixel = (n, extent) =>
+    Math.max(0, Math.min(extent - 1, Math.round((n * extent) / 1000)));
+  const left = pixel(x, innerWidth);
+  const top = pixel(y, innerHeight);
+  const at = `translate(${left}px, ${top}px)`;
+  // Flip the body about its tip so the whole arrow stays in view at the edges.
+  const dx = left + 44 >= innerWidth ? -1 : 1;
+  const dy = top + 44 >= innerHeight ? -1 : 1;
   if (!peak?.isConnected) {
     peak = document.createElement("div");
     peak.innerHTML =
       '<svg viewBox="12 20 102 80"><path d="M18 87 65 29q4-5 7 1l37 57-38-24z"/></svg>';
     peak.className = "pointer";
     document.body.append(peak);
-    // The first time, it comes up from a little below.
-    peak.style.transform = at + " translate(40px, 60px)";
-    void peak.offsetWidth;
+    if (!instant) {
+      peak.style.transform = at + ` translate(${dx * 24}px, ${dy * 32}px)`;
+      void peak.offsetWidth;
+    }
   }
-  peak.className = slow ? "pointer slow" : "pointer";
+  peak.className = instant
+    ? "pointer instant"
+    : slow
+      ? "pointer slow"
+      : "pointer";
+  peak.style.setProperty("--direction", `scale(${dx}, ${dy}) rotate(-38deg)`);
   peak.style.transform = at;
 }
 function tapPointer() {
-  if (!peak) return;
+  if (!peak?.isConnected) return;
   peak.classList.remove("tap");
   void peak.offsetWidth;
   peak.classList.add("tap");

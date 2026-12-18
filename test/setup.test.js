@@ -73,6 +73,35 @@ test("keys that macOS keeps for itself are never offered", async () => {
   assert.equal(await hotkey.start(), "Alt+Space");
 });
 
+test("a held Windows shortcut starts voice once and releases for the next press", async () => {
+  let fire,
+    count = 0,
+    down = true;
+  const keys = {
+    register: (_, callback) => {
+      fire = callback;
+      return true;
+    },
+    unregister() {},
+  };
+  const hotkey = new Hotkey(keys, () => count++, {
+    platform: "win32",
+    held: (key) => {
+      assert.equal(key, "F12");
+      return down;
+    },
+  });
+  await hotkey.start("Control+F12");
+  fire();
+  fire();
+  assert.equal(count, 1);
+  down = false;
+  await new Promise((resolve) => setTimeout(resolve, 45));
+  fire();
+  assert.equal(count, 2);
+  hotkey.pause();
+  assert.equal(hotkey.releaseTimer, null);
+});
 test("changing the shortcut keeps the old one until the new one works", async () => {
   const keys = keyboard(["Control+K"]);
   const hotkey = new Hotkey(keys, () => {}, { platform: "win32" });

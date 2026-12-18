@@ -4,7 +4,13 @@ const { Guard } = require("../app/controls/guard");
 
 // Exercise the real command handler, including the post-action read. Supply
 // synthetic frames and intercept input before submitting any scroll command.
-module.exports = async function testReplay({ bar, driver, send, check }) {
+module.exports = async function testReplay({
+  bar,
+  overlay,
+  driver,
+  send,
+  check,
+}) {
   const original = {
     scroll: driver.scroll,
     move: driver.move,
@@ -75,6 +81,10 @@ module.exports = async function testReplay({ bar, driver, send, check }) {
     console.log("Retained focus allows labels and blocks mixed workflows");
     await send('save workflow twice ["scroll down","scroll down"]');
     await check('said==="Saved twice"');
+    if (process.platform === "win32") {
+      bar.showInactive();
+      bar.isFocused = () => false;
+    }
     await send("run workflow twice");
     if (process.platform === "linux") {
       await check('mode==="paused" && said==="Paused. You took over."');
@@ -83,6 +93,17 @@ module.exports = async function testReplay({ bar, driver, send, check }) {
     } else {
       await check('said==="Workflow complete"');
       assert.deepEqual(scrolls, [600, 600]);
+      if (process.platform === "win32") {
+        assert.ok(bar.isVisible() && overlay.isVisible());
+        assert.ok(
+          await overlay.webContents.executeJavaScript(
+            'document.querySelectorAll(".pointer.instant").length === 1',
+          ),
+        );
+        console.log(
+          "The bar and blue pointer are visible after positionless scrolling",
+        );
+      }
     }
     console.log("A moving mouse pauses a workflow only on Linux");
   } finally {
