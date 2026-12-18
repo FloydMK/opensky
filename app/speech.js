@@ -49,6 +49,65 @@ class Speech {
     this.onPartial = onPartial;
     this.complete = complete;
   }
+  // Opt in from a microphone session with local voice control. Only a
+  // completed turn goes through the provider's existing recognition path.
+  useStreamingTranscription(open, failed) {
+    if (!this.recognize || this.rate !== 16000) throw Error();
+    this.openStream = open;
+    this.streamFailed = failed;
+  }
+  clearStream() {
+    const stream = this.stream;
+    this.stream = null;
+    this.finishing = false;
+    stream?.close();
+  }
+  beginStream(prefix) {
+    this.streamBlocks = prefix.length;
+    const current = this.openStream({
+      failed: (message) => {
+        if (this.stream === current) this.streamFailed(message);
+      },
+      final: (text) => {
+        if (this.stream !== current || !this.finishing) return;
+        // Never let an empty cloud result fall back to another recogniser.
+        text = text.replace(/[.!?。]+$/u, "").trim();
+        if (!text) return this.streamFailed("Didn’t catch that. Try again?");
+        // A pre-resolved transcript follows the same voice command and
+        // approval rules. No original audio is handed to the assistant.
+        this.pending = {
+          controller: new AbortController(),
+          result: Promise.resolve(text),
+          last: true,
+        };
+        this.parts = [];
+        this.end(this.complete(text));
+      },
+    });
+    this.stream = current;
+    this.parts = [];
+    for (const frame of prefix) {
+      if (this.stream !== current) return;
+      current.push(frame);
+    }
+  }
+  streamBlock(data, loud) {
+    if (++this.streamBlocks > 1500)
+      return this.streamFailed(
+        "Recording stopped at 30 seconds. Try a shorter request.",
+      );
+    this.stream.push(data);
+    if (!this.stream) return;
+    this.quiet = loud ? 0 : this.quiet + 1;
+    // Keep short pauses inside one turn so a language change or negative
+    // ending has time to arrive. The server never decides when to act.
+    if (this.quiet >= thinkingBlocks) {
+      this.active = false;
+      this.loud = 0;
+      this.finishing = true;
+      this.stream.finish();
+    }
+  }
   discardTranscript() {
     this.pending?.controller.abort();
     this.pending = null;
@@ -133,6 +192,7 @@ class Speech {
     this.submit(audio, pending);
   }
   reset() {
+    this.clearStream();
     this.discardTranscript();
     this.discardPartial();
     this.partialBlocks = 0;
@@ -146,16 +206,20 @@ class Speech {
     const data = Buffer.from(bytes);
     if (data.length !== this.rate / 25) return;
     const loud = isLoud(data);
+    if (this.active && this.openStream) return this.streamBlock(data, loud);
     this.parts.push(data);
     if (!this.active) {
       if (this.parts.length > 14) this.parts.shift();
       this.loud = loud ? this.loud + 1 : 0;
       if (this.loud >= 4) {
         const prefix = this.parts;
+        if (this.openStream) this.clearStream();
         this.start();
         this.parts = prefix;
         this.active = true;
+        this.quiet = 0;
         this.partialBlocks = 0;
+        if (this.openStream) this.beginStream(prefix);
       }
     } else {
       this.loud = loud ? this.loud + 1 : 0;

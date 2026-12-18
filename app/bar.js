@@ -38,6 +38,8 @@ const measure = document.createElement("canvas").getContext("2d");
 function wantedWidth() {
   if (conversation || panel.classList.contains("voice-settings"))
     return Math.min(428, screen.availWidth || 428);
+  if (localVoice?.soniox && mode === "listening")
+    return Math.min(452, screen.availWidth || 452);
   if (!$("talk").hidden && (mode === "idle" || !said))
     return prefs?.steadyBar || over ? 292 : 260;
   if (!$("dictation").hidden) return Math.min(452, screen.availWidth || 452);
@@ -226,6 +228,7 @@ let paintedInput;
 // controls and is never copied into the command field or sent on key repeat.
 const editor = $("transcript");
 let localVoice, reviewId;
+const voiceBadge = (soniox) => (soniox ? "Soniox EU  ·  " : "Fluid  ·  ");
 function paintDictation() {
   const local = localVoice;
   const reviewing = mode === "draft";
@@ -239,16 +242,34 @@ function paintDictation() {
     const text =
       local.preview ||
       (local.sealing
-        ? tr("Transcribing locally…")
+        ? tr(local.soniox ? "Finishing with Soniox…" : "Transcribing locally…")
         : !audioReady
           ? tr("Starting voice…")
           : local.warm
             ? tr("Listening…")
-            : tr("Loading Fluid Speech Pro…"));
+            : tr(local.soniox ? "Listening…" : "Loading Fluid Speech Pro…"));
     const area = $("provisional");
     area.dataset.empty = String(!local.preview);
-    if (area.textContent !== text) {
-      area.textContent = text;
+    const fixed = local.soniox && local.preview ? local.fixed || 0 : 0;
+    if (
+      area.textContent !== text ||
+      Number(area.dataset.fixed || 0) !== fixed
+    ) {
+      area.dataset.fixed = String(fixed);
+      if (fixed) {
+        const prefix = text.slice(0, fixed);
+        // Keep committed words still. Only the provisional tail can change.
+        if (
+          area.firstElementChild?.textContent === prefix &&
+          area.lastChild?.nodeType === 3
+        )
+          area.lastChild.data = text.slice(fixed);
+        else
+          area.replaceChildren(
+            h("span", null, prefix),
+            document.createTextNode(text.slice(fixed)),
+          );
+      } else area.textContent = text;
       area.scrollTop = area.scrollHeight;
     }
   }
@@ -259,9 +280,10 @@ function hideTranscript() {
   editor.value = "";
   $("provisional").textContent = "";
 }
-function localEvent({ id, phase, text }) {
+function localEvent({ id, phase, text, fixed, soniox }) {
   const local = localVoice;
   if (local?.id !== id || local.sealing) return;
+  if (soniox === true) local.soniox = true;
   if (phase === "seal") {
     local.sealing = true;
     clearTimeout(audioTimer);
@@ -276,7 +298,10 @@ function localEvent({ id, phase, text }) {
     voice = false;
     waiting = false;
     busy = true;
-    show("working", tr("Finalising locally…"));
+    show(
+      "working",
+      tr(local.soniox ? "Finishing with Soniox…" : "Finalising locally…"),
+    );
     return;
   }
   if (phase === "ready") local.warm = true;
@@ -284,18 +309,19 @@ function localEvent({ id, phase, text }) {
     local.held = true;
     waiting = false;
     $("duration").textContent = "0:00";
-    show("listening", "Fluid  ·  " + tr("Release to review"));
+    show("listening", voiceBadge(local.soniox) + tr("Release to review"));
     closeSheet();
   }
   if (phase === "preview" && mode === "listening") {
     local.preview = text;
+    local.fixed = fixed;
     waiting = false;
-    if (!local.held) said = "Fluid  ·  " + tr("Voice preview");
+    if (!local.held) said = voiceBadge(local.soniox) + tr("Voice preview");
     closeSheet();
   }
   refresh();
 }
-function reviewTranscript({ id, text }) {
+function reviewTranscript({ id, text, soniox }) {
   reviewId = id;
   editor.value = text;
   editor.setAttribute("aria-label", tr("Review transcript"));
@@ -304,7 +330,7 @@ function reviewTranscript({ id, text }) {
     tr("Enter sends. Shift + Enter adds a line. Esc discards."),
   );
   draftButtons();
-  show("draft", "Fluid  ·  " + tr("Review transcript"));
+  show("draft", voiceBadge(soniox) + tr("Review transcript"));
   editor.focus();
   editor.setSelectionRange?.(text.length, text.length);
 }
@@ -402,13 +428,17 @@ function refresh() {
     !$("sheet").hidden && $("sheet").dataset.kind === "reply"
       ? tr("Ask a follow-up…")
       : hint || tr("Ask Opensky…");
-  $("words").hidden = idle || (mode === "listening" && !said && !conversation);
+  $("words").hidden =
+    idle ||
+    (mode === "listening" && !said && !conversation && !localVoice?.soniox);
   $("words").textContent =
     conversation && mode === "listening"
       ? conversation.muted
         ? tr("Microphone muted")
         : callModelName(conversation.model)
-      : said;
+      : mode === "listening" && localVoice?.soniox && !said
+        ? voiceBadge(true) + tr("Listening…")
+        : said;
   $("rec").hidden = !recording;
   $("wave").hidden = mode !== "listening";
   $("gear").hidden = !idle || !!prefs?.wayland;
@@ -447,7 +477,11 @@ function refresh() {
   actionIcon(
     $("go"),
     typed ? "send" : "mic",
-    tr(typed ? "Send" : "Start listening"),
+    typed
+      ? tr("Send")
+      : prefs?.soniox?.enabled
+        ? voiceBadge(true) + tr("Start listening")
+        : tr("Start listening"),
   );
   if (mode === "listening") wave.start();
   else wave.stop();
@@ -827,13 +861,18 @@ async function startVoice(automatic, id, options) {
   voice = true;
   if (session.dictation && !id)
     localVoice = { id: session.dictation, blocks: 0 };
+  if (localVoice && session.soniox) localVoice.soniox = true;
+  if (localVoice?.sealing) {
+    voice = false;
+    return;
+  }
   show("listening");
   if (session.mode === "hold" || localVoice?.held)
     localEvent({ id: session.dictation, phase: "hold" });
   const mic = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
   });
-  if (v !== version) {
+  if (v !== version || localVoice?.sealing) {
     mic.getTracks().forEach((t) => t.stop());
     return;
   }
@@ -1162,6 +1201,9 @@ sky.on("ui", async (name, data) => {
   switch (name) {
     case "visible":
       wave.visible(data);
+      break;
+    case "sonioxResult":
+      sonioxResult(data);
       break;
     case "prefs":
       applyPrefs(data);

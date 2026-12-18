@@ -47,6 +47,8 @@ test("the bar cannot impersonate the approval panel or change IPC direction", ()
     "proposal",
     "binding",
     "voiceGesture",
+    "sonioxControl",
+    "soniox",
     "unknown",
   ]) {
     sky.send(channel, true);

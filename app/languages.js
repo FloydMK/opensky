@@ -37,7 +37,31 @@ const name = (code) => writingSystems[code] || english.of(code) || code;
 function languageCode(value) {
   return supported.has(value) ? value : "auto";
 }
+// Store the first code in the original field for older builds. A pair is
+// passed internally only after validation. It is never a service locale.
+function languagePair(value) {
+  return (
+    Array.isArray(value) &&
+    value.length === 2 &&
+    value[0] !== value[1] &&
+    supported.has(value[0]) &&
+    supported.has(value[1])
+  );
+}
+function languageScope(config) {
+  const first = languageCode(config.language);
+  const pair = [first, config.secondaryLanguage];
+  return languagePair(pair) ? pair : first;
+}
+const chineseCommands = (language = "auto") =>
+  languagePair(language)
+    ? language.some(chineseCommands)
+    : ["auto", "zh", "zh-Hans", "zh-Hant"].includes(language);
 function whisperLanguage(value) {
+  // whisper.cpp accepts one language token. Keep automatic detection for
+  // bilingual requests without enabling a service for a typing-only pair.
+  if (Array.isArray(value))
+    return languagePair(value) && value.every(whisperLanguage) ? "auto" : null;
   const id = languageCode(value);
   if (id === "auto") return "auto";
   const base = id.split("-")[0];
@@ -45,6 +69,21 @@ function whisperLanguage(value) {
   return whisperCodes.has(token) ? token : null;
 }
 function languageInstructions(value) {
+  if (languagePair(value)) {
+    const [first, second] = value.map(name);
+    return (
+      "The user's preferred languages are " +
+      first +
+      " and " +
+      second +
+      ". Follow both even within a sentence. Reply in the language of the latest substantive question or request. " +
+      "Use the language framing the question, regardless of screen text, names, quotations or borrowed terms. " +
+      "If the language is ambiguous, reply in " +
+      first +
+      ". Honor explicit language requests. Preserve mixed-language dictation, names, numbers, negations and UI labels exactly. " +
+      "Do not translate quoted or dictated text unless asked. Keep tool names, parameters, app IDs and shortcut keys unchanged."
+    );
+  }
   const id = languageCode(value);
   const rule =
     id === "auto"
@@ -99,13 +138,16 @@ for (const [code, row] of Object.entries(phrases)) {
 function quickCommand(text, language) {
   const hit = shortcuts.get(normalize(text));
   if (!hit) return;
-  const id = languageCode(language);
+  // English commands stay available as before. A selected pair must not
+  // fall through to automatic matching across the whole phrasebook.
   if (
-    id !== "auto" &&
-    !hit.languages.has(shortcutLanguage(id)) &&
+    language !== undefined &&
+    language !== "auto" &&
     !hit.languages.has("en")
-  )
-    return;
+  ) {
+    const ids = languagePair(language) ? language : [languageCode(language)];
+    if (!ids.some((id) => hit.languages.has(shortcutLanguage(id)))) return;
+  }
   if (hit.command === "up" || hit.command === "down")
     return { action: "scroll", dy: hit.command === "up" ? -600 : 600 };
   return { action: "open", text: hit.command };
@@ -144,6 +186,9 @@ function languageCatalog() {
 }
 module.exports = {
   languageCatalog,
+  languagePair,
+  languageScope,
+  chineseCommands,
   languageInstructions,
   languageCode,
   whisperLanguage,

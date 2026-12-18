@@ -45,14 +45,14 @@ class Socket extends EventEmitter {
     this.close();
   }
 }
-function fixture(t, model = liveModel, control = false) {
+function fixture(t, model = liveModel, control = false, language) {
   const events = [],
     errors = [],
     work = [];
   let now = 0;
   const call = new VoiceCall(
     42,
-    { model, control, speaker: "marin", minutes: 5 },
+    { model, control, speaker: "marin", minutes: 5, language },
     (event, data) => events.push({ event, data }),
     (error) => errors.push(error),
     () => now,
@@ -111,6 +111,28 @@ function fixture(t, model = liveModel, control = false) {
     time: (value) => (now = value),
   };
 }
+
+test("voice protocols use the selected languages without inheriting private notes or extra tools", (t) => {
+  for (const model of [liveModel, ...realtimeModels]) {
+    for (const control of model === liveModel ? [false] : [false, true]) {
+      for (const [language, expected] of [
+        [["cs", "en"], /Czech and English.*ambiguous, reply in Czech/],
+        [["en", "cs"], /English and Czech.*ambiguous, reply in English/],
+        ["fr", /French/],
+        [["cs", "en\nunsafe"], /latest spoken or typed request/],
+      ]) {
+        const { ready, ws, work } = fixture(t, model, control, language);
+        ready();
+        const { instructions, tools } = ws.packets[0].session;
+        assert.match(instructions, expected);
+        assert.doesNotMatch(instructions, /unsafe|private note/);
+        assert.equal(tools?.length || 0, control ? 1 : 0);
+        if (!control) assert.match(instructions, /cannot see the screen/);
+        assert.deepEqual(work, []);
+      }
+    }
+  }
+});
 
 test("only fixed voice models, limits, speakers and explicit per-session access are accepted", () => {
   const base = {

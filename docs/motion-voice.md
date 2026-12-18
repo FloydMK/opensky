@@ -1,8 +1,16 @@
-# Motion for Windows with local dictation
+# Motion voice and dictation on Windows
 
-A standard build retains its original voice providers. This optional Windows x64 profile adds [Fluid Speech Pro INT8](https://huggingface.co/FluidVoice-Labs/fluid-speech-pro-onnx/tree/fa588e9f87f1b9ad0ca2e2d8f7eaf84dc3803581) for local voice when language is Automatic, Czech or English. FluidVoice Labs distributes the unmodified model under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The model detects the spoken language. Choosing a language in Opensky still controls the language of replies and built-in commands.
+A standard build retains its original voice providers. This optional Windows x64 profile adds [Fluid Speech Pro INT8](https://huggingface.co/FluidVoice-Labs/fluid-speech-pro-onnx/tree/fa588e9f87f1b9ad0ca2e2d8f7eaf84dc3803581) for local voice when language is Automatic, Czech, English or the Czech and English pair. FluidVoice Labs distributes the unmodified model under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The model detects the spoken language. The language setting guides replies and selects built-in commands.
 
-## Using it
+## Two preferred languages
+
+In **Settings > Voice > Language**, choose a first language and then a second. If Fluid is available, the Czech and English shortcut selects both. Search by name or code, for example `čeština`, `cestina` or `cs`. Swap the two to change the fallback. Choose **Remove second language** in the second slot to return to a single language, or **Automatic** in the first to clear both.
+
+With Czech first and English second, the assistant is asked to follow the language of the latest question, use Czech when unclear, honour explicit language requests and preserve dictated text. For example, “Kde je pull request?” calls for a Czech answer. “Where is the file named Přehled?” calls for English. This preference also applies to a new GPT-Live or GPT-Realtime call. It does not change the interface language or start a call.
+
+Fluid detects speech automatically in either order. The pair does not constrain its decoder or guarantee accurate language switches. Other pairs use automatic detection on the local Whisper path when both languages are supported. A language marked **Typing only** disables local dictation for the pair. Language changes end the current assistant session. Finish or discard an open draft before switching.
+
+## Using local dictation
 
 With automatic listening enabled and a local voice connection, tap the registered shortcut for the existing conversation controls. Hold the shortcut for 320 ms to dictate one request. The meter starts with the first microphone samples. Release the key to finish. A short phrase can finish before the first preview appears, especially when starting the local worker. After 30 seconds the recording is cancelled to avoid submitting a truncated request.
 
@@ -10,15 +18,32 @@ The preview shows at most the most recent eight seconds and can change. On relea
 
 Stop, changing provider and turning voice off end capture. Under Settings → Voice, turn off Fluid Speech Pro to use Whisper. Live providers and custom speech servers retain their own voice paths. Switching to a cloud voice provider can send sound to that provider.
 
+## Soniox STT v6 in the EU
+
+For streaming Czech and English, choose **Settings → Voice → Soniox STT v6 · EU** on Windows x64. Keep a text-based assistant connection with local speech available. For ChatGPT, turn on **Turn speech into text on this PC** first. Choose Automatic, Czech, English or the Czech and English pair. Direct-audio providers, setup and custom speech servers retain their own paths.
+
+1. Use a project with [EU region access](https://docs.soniox.com/data-residency) in the [Soniox Console](https://console.soniox.com/). Check its budget and [API charges](https://soniox.com/pricing). A different region's key will not work. Never paste an API key in chat or commit it to the repository.
+2. Enter the EU project key into the masked field. **Save on this PC** encrypts it for the current Windows user. No test recording or network request is made. The key is checked by the service during first use.
+3. Choose **Use Soniox EU**. Start voice with the microphone or the shortcut. Opening the app alone never starts a Soniox recording. Keep **Start voice with the shortcut** on for tap and hold. An active transcription shows **Soniox EU** in the bar.
+4. Choose **Use local speech** to return to the previous local engine while retaining the key. **Remove key** turns Soniox off and removes its encrypted entry. Switching assistants, turning off voice or leaving the supported speech route also disables Soniox. Enable it again when you want to use it.
+
+**Tap or microphone.** The app detects speech locally, includes the initial samples and opens one stream per spoken turn. About 900 ms of quiet ends the turn. Only the final transcript goes into the existing voice command and action checks. A half-second pause to switch languages therefore stays within one request. A longer pause may submit it. The microphone stops after 90 seconds of silence. Use Stop or Esc at any time.
+
+**Hold.** Speak straight away. Initial audio stays in memory until the shortcut resolves into a tap or a hold. After the hold threshold, keep speaking through pauses and release to end recording. The brighter prefix has been confirmed. The last words can still change. After confirmation of the entire stream, edit the draft and press Enter to submit or Esc to discard. There is no second paid pass or local rewrite. Speech is limited to 30 seconds per recording.
+
+**What goes where.** Raw mono PCM16 at 16 kHz, optional [language hints](https://docs.soniox.com/stt/concepts/language-hints) and the project credential go to the [EU realtime endpoint](https://docs.soniox.com/api-reference/stt/websocket-api). The app uses [handshake authentication](https://docs.soniox.com/guides/authentication/websocket-authentication) and the [stt-rt-v6 model](https://docs.soniox.com/stt/models). It never requests translation, diarisation or text rewriting. The region is fixed. Background sounds during an utterance can be transmitted. Cancellation cannot recall sent audio. Local approvals, setup and separate OpenAI calls never forward microphone input to Soniox. Your usual assistant can still get the approved text and screen context.
+
+If the connection drops before completion, the unfinished transcript is discarded. Audio is never retried, routed to another region or silently sent to a different engine. Check EU project access, usage limits and connectivity, or select local speech. [Security and data flows](../SECURITY.md#motion-voice-options-on-windows).
+
 ## OpenAI voice on Windows
 
 Choose the voice button next to the microphone, or go to **Settings → Voice → OpenAI voice**. Opening the menu and saving a key do not start a call. A tap or hold on the global shortcut never selects a paid conversation. Existing providers that already receive audio keep their own behaviour.
 
-| Model in this menu | Best for | Access |
-| --- | --- | --- |
-| [GPT-Live 1.1](https://developers.openai.com/api/docs/models/gpt-live-1.1) | Natural conversation, overlapping speech and language switches | Voice only. No desktop, web search or delegated tasks. |
-| [GPT-Realtime 2.1](https://developers.openai.com/api/docs/models/gpt-realtime-2.1) | Talking through a task | Voice by default. Screen and actions require a separate choice for each call. |
-| [GPT-Realtime 2.1 mini](https://developers.openai.com/api/docs/models/gpt-realtime-2.1-mini) | Lower-cost conversation and short tasks | The same optional access as Realtime 2.1. |
+| Model in this menu                                                                           | Best for                                                       | Access                                                                        |
+| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| [GPT-Live 1.1](https://developers.openai.com/api/docs/models/gpt-live-1.1)                   | Natural conversation, overlapping speech and language switches | Voice only. No desktop, web search or delegated tasks.                        |
+| [GPT-Realtime 2.1](https://developers.openai.com/api/docs/models/gpt-realtime-2.1)           | Talking through a task                                         | Voice by default. Screen and actions require a separate choice for each call. |
+| [GPT-Realtime 2.1 mini](https://developers.openai.com/api/docs/models/gpt-realtime-2.1-mini) | Lower-cost conversation and short tasks                        | The same optional access as Realtime 2.1.                                     |
 
 1. Use a project key with the minimum permissions required for the chosen model. Set a project budget and usage alerts in your OpenAI account. The dedicated key is encrypted for the signed-in Windows account using [Electron safeStorage](https://www.electronjs.org/docs/latest/api/safe-storage). The key cannot be read back from Settings. Removing it leaves any separate OpenAI connection or environment key in place. If there is no dedicated key, the menu indicates when an existing OpenAI key is available. Key validity and model access are checked by OpenAI at connection time.
 2. Select a model, Marin or Cedar, and a 5, 15 or 30 minute limit. Check the disclosure above Start. [API usage](https://developers.openai.com/api/docs/pricing) is billed separately from ChatGPT. Live is billed by connected time here. Realtime uses metered tokens, including any screen images. The on-device timer limits session length. It cannot guarantee a spending cap or an exact billing cut-off if the connection is lost.
@@ -29,7 +54,7 @@ Audio passes through the main process to the fixed [OpenAI WebSocket endpoints](
 
 ### Verifying without cloud usage
 
-On Windows x64, run `node scripts/start.js scripts/check-voice.js` with the locked development dependencies. The test uses an isolated profile, dummy project key, fake provider sockets, a synthetic microphone source, and a canvas in place of the desktop. It exercises automatic voice, the editable review, typed changes, explicit submissions, speaker playback, mute, cancellation and reset. The rejected IPC requests exercise the confirmation checks. The legacy encryption compatibility check can print an Electron deprecation notice. This offline test does not establish access to a paid model or measure live service latency.
+On Windows x64, run `node scripts/start.js scripts/check-voice.js` with the locked development dependencies. The test uses an isolated profile, dummy project keys, fake provider sockets, a synthetic microphone source, and a canvas in place of the desktop. It exercises local and EU transcription, an interrupted final response, credential isolation, automatic voice, the editable review, typed changes, explicit submissions, speaker playback, mute, cancellation and reset. The rejected IPC requests exercise the confirmation checks. The legacy encryption compatibility check can print an Electron deprecation notice. This offline test does not establish access to a paid model or measure live service latency.
 
 ## Building the optional profile
 

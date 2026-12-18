@@ -1,4 +1,4 @@
-const { quickCommand } = require("./languages");
+const { quickCommand, chineseCommands } = require("./languages");
 const { shortcut } = require("./shortcuts");
 const { windowsApps } = require("./windows-apps");
 const folders = ["desktop", "downloads", "documents", "pictures", "videos"];
@@ -138,8 +138,6 @@ function spoken(input) {
     .replace(/\s+/g, " ");
   return withoutCommandPrefix(text).replace(/,? please$/, "");
 }
-const chineseCommands = (language = "auto") =>
-  ["auto", "zh", "zh-Hans", "zh-Hant"].includes(language);
 const arrows = { 左: "left", 右: "right", 上: "up", 下: "down" };
 
 function local(input, language, platform = process.platform) {

@@ -2,6 +2,7 @@
 // provider or inherit its desktop access, instructions or listening settings.
 const WebSocket = require("ws");
 const { isLoud } = require("./speech");
+const { languageInstructions } = require("./languages");
 const liveModel = "gpt-live-1.1";
 const realtimeModels = ["gpt-realtime-2.1", "gpt-realtime-2.1-mini"];
 const invalid =
@@ -9,10 +10,12 @@ const invalid =
 const ended = "Voice session ended.";
 const idle = "Voice stopped after 90 seconds of silence.";
 const limited = "Voice stopped at the session limit.";
-const style =
-  "Speak naturally and briefly. Match the user's language. Follow Czech and English even when the language changes within a sentence. Preserve proper names and numbers. Ask when a name or a negation is unclear.";
-const talkOnly =
-  style +
+const style = (call) =>
+  "Speak naturally and briefly. " +
+  languageInstructions(call.language) +
+  " Preserve proper names and numbers. Ask when a name or a negation is unclear.";
+const talkOnly = (call) =>
+  style(call) +
   " This is an audio-only conversation. You cannot see the screen, use tools, look up information or act on the computer. Do not delegate work or claim to have taken actions.";
 const format = { type: "audio/pcm", rate: 24000 };
 // Allow only fixed explanations across the process boundary. Never relay
@@ -139,6 +142,7 @@ class VoiceCall {
       speaker,
       control,
       minutes,
+      language: options.language,
       emit,
       finish,
       now,
@@ -304,8 +308,8 @@ function realtimeSession(call, instructions, tool) {
     instructions: call.control
       ? instructions.replace("Answer briefly in text", "Answer briefly aloud") +
         "\n" +
-        style
-      : talkOnly,
+        style(call)
+      : talkOnly(call),
     tools: call.control ? [tool] : [],
     audio: {
       input: {
@@ -344,7 +348,7 @@ class Duplex {
         type: "session.start",
         session: {
           model: liveModel,
-          instructions: talkOnly,
+          instructions: talkOnly(spoken),
           audio: { format, output: { voice: spoken.speaker } },
           delegation: { type: "client" },
         },

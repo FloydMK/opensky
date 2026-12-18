@@ -1,3 +1,5 @@
+const { chineseCommands } = require("../languages");
+
 // The public representation never includes native IDs, window titles, input
 // values or process handles. Keep the original record for local hit testing.
 const roles = new Set([
@@ -117,7 +119,7 @@ function pointTarget(text, language = "auto", limit = 96) {
       command,
     )?.[1];
   if (label) return label.length <= limit ? { label } : undefined;
-  if (!["auto", "zh", "zh-Hans", "zh-Hant"].includes(language)) return;
+  if (!chineseCommands(language)) return;
   // Only accept a single named button. Keep other requests intact for the model.
   const match = /^[请請]?指出(.{1,158})(按钮|按鈕)[。！？.!?]?$/.exec(command);
   const button = match?.[1].trim();

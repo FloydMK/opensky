@@ -1,6 +1,8 @@
 // A tap keeps the normal voice conversation. Holding the shortcut is a
-// separate, local recording: no endpoint detection, client, action or frame.
+// separate recording. Optional streaming starts only after the gesture resolves.
+// The recording has no assistant client, endpoint detection, action or frame.
 const { isLoud } = require("./speech");
+const { languagePair } = require("./languages");
 const block = 640; // 20 ms, 16 kHz, mono signed PCM16
 const maxBlocks = 1500;
 const unavailable =
@@ -8,23 +10,20 @@ const unavailable =
 const missed = "Didn’t catch that. Try again?";
 const tooLong = "Recording stopped at 30 seconds. Try a shorter request.";
 
-function acceptsFluid({
-  platform,
-  arch,
-  bundled,
-  custom,
-  direct,
-  provider,
-  language,
-}) {
+function acceptsFluid({ bundled, ...input }) {
+  return !!bundled && acceptsMotion(input);
+}
+function acceptsMotion({ platform, arch, custom, direct, provider, language }) {
   return (
     platform === "win32" &&
     arch === "x64" &&
-    bundled &&
     !custom &&
     !direct &&
     provider !== "minicpm" &&
-    ["auto", "cs", "en"].includes(language)
+    (["auto", "cs", "en"].includes(language) ||
+      (languagePair(language) &&
+        language.includes("cs") &&
+        language.includes("en")))
   );
 }
 
@@ -33,6 +32,7 @@ class FluidInput {
     id,
     engine,
     mode = "pending",
+    makeStream,
     conversation,
     display,
     failed,
@@ -42,18 +42,25 @@ class FluidInput {
       id,
       engine,
       mode,
+      makeStream,
       conversation,
       display,
       failed,
       final,
     });
     this.parts = [];
+    this.blocks = 0;
     this.loud = 0;
     this.mark = 0;
   }
   begin() {
     if (this.closed || this.started) return;
     this.started = true;
+    if (!this.makeStream) this.startLocal();
+    if (this.mode === "tap") this.connect();
+  }
+  startLocal() {
+    if (!this.engine) return;
     this.engine.start().then(
       () => {
         if (this.closed || this.sealed) return;
@@ -63,7 +70,6 @@ class FluidInput {
       },
       () => this.fail(unavailable),
     );
-    if (this.mode === "tap") this.connect();
   }
   tap() {
     if (this.closed || this.mode !== "pending") return;
@@ -77,30 +83,93 @@ class FluidInput {
       const speech = client.speech;
       // Preserve the provider's end-of-speech logic, confirmation rules and
       // voice-only restrictions. A final request takes priority over previews.
-      speech.useLocalTranscription(
-        async (wav, signal) => {
-          this.cancelPreview();
-          const pcm = Buffer.from(
-            wav.slice(wav.indexOf(",") + 1),
-            "base64",
-          ).subarray(44);
-          const text = await this.engine.decode(pcm, signal);
-          return text.replace(/[.!?。]+$/u, "").trim();
-        },
-        undefined,
-        speech.complete,
-      );
+      if (this.makeStream) {
+        speech.useStreamingTranscription(
+          (callbacks) =>
+            this.makeStream({
+              ...callbacks,
+              ready: () => {
+                if (!this.closed) this.display("ready");
+              },
+              preview: (text, fixed) => {
+                if (!this.closed) this.display("preview", text, fixed);
+              },
+            }),
+          (message) => this.fail(message),
+        );
+        this.idle();
+      } else {
+        speech.useLocalTranscription(
+          async (wav, signal) => {
+            this.cancelPreview();
+            const pcm = Buffer.from(
+              wav.slice(wav.indexOf(",") + 1),
+              "base64",
+            ).subarray(44);
+            const text = await this.engine.decode(pcm, signal);
+            return text.replace(/[.!?。]+$/u, "").trim();
+          },
+          undefined,
+          speech.complete,
+        );
+      }
       this.client = client;
       for (const data of this.parts) client.audio(data);
       this.parts = [];
     } catch {
-      this.fail(unavailable);
+      this.fail(
+        this.makeStream
+          ? "Soniox couldn’t finish. Check your connection and try again."
+          : unavailable,
+      );
+    }
+  }
+  idle() {
+    if (!this.makeStream || this.closed) return;
+    if (this.silence) return this.silence.refresh();
+    this.silence = setTimeout(
+      () => this.fail("Voice stopped after 90 seconds of silence."),
+      90000,
+    );
+  }
+  pause() {
+    if (this.makeStream && this.mode === "tap") {
+      this.client?.speech.reset();
+      this.idle();
     }
   }
   hold() {
     if (this.closed || this.mode !== "pending") return;
     this.mode = "hold";
-    if (this.started) this.display("hold");
+    if (this.started) {
+      this.display("hold");
+      if (this.makeStream) this.forward();
+    }
+  }
+  forward() {
+    if (!this.voiced) {
+      // Keep at most one second of initial quiet audio. A silent gesture
+      // does not even open a connection. Count all samples toward the cap.
+      if (this.parts.length > 50) this.parts.shift();
+      return;
+    }
+    this.stream ??= this.makeStream({
+      ready: () => {
+        if (!this.closed && !this.closing) this.display("ready");
+      },
+      preview: (text, fixed) => {
+        if (!this.closed && !this.closing) this.display("preview", text, fixed);
+      },
+      failed: (message) => this.fail(message),
+      final: (text) => {
+        if (!this.closed && this.sealed) this.final(text);
+      },
+    });
+    for (const data of this.parts) {
+      if (this.closed) return;
+      this.stream.push(data);
+    }
+    this.parts = [];
   }
   push(bytes, tail = false) {
     if (this.closed || !this.started || this.sealed) return;
@@ -114,6 +183,10 @@ class FluidInput {
     const data = Buffer.from(bytes);
     if (this.mode === "tap") {
       this.client.audio(data);
+      if (this.makeStream) {
+        if (this.client.speech.active) this.idle();
+        return;
+      }
       const speech = this.client.speech;
       if (!speech.active || speech.pending) {
         this.cancelPreview();
@@ -123,10 +196,14 @@ class FluidInput {
     }
     if (this.closing && !tail && ++this.queued > 8) return this.fail(missed);
     if (data.length) {
-      if (this.parts.length >= maxBlocks) return this.fail(tooLong);
+      if (++this.blocks > maxBlocks) return this.fail(tooLong);
       this.parts.push(data);
       this.loud = isLoud(data) ? this.loud + 1 : 0;
       if (this.loud >= 4) this.voiced = true;
+    }
+    if (this.mode === "hold" && this.makeStream) {
+      this.forward();
+      if (this.closed) return;
     }
     if (tail) return this.finish();
     if (this.mode === "hold" && this.voiced && !this.closing) this.preview();
@@ -182,6 +259,7 @@ class FluidInput {
     clearTimeout(this.flushTimer);
     this.sealed = true;
     if (!this.voiced) return this.fail(missed);
+    if (this.makeStream) return this.stream.finish();
     const pcm = Buffer.concat(this.parts);
     this.parts = [];
     const job = (this.finalJob = new AbortController());
@@ -201,10 +279,13 @@ class FluidInput {
   }
   close() {
     this.closed = true;
+    this.stream?.close();
+    if (this.makeStream) this.client?.speech.reset();
+    clearTimeout(this.silence);
     this.parts = [];
     clearTimeout(this.flushTimer);
     this.cancelPreview();
     this.finalJob?.abort();
   }
 }
-module.exports = { FluidInput, acceptsFluid, tooLong };
+module.exports = { FluidInput, acceptsFluid, acceptsMotion, tooLong };

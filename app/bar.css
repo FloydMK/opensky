@@ -178,10 +178,12 @@
   font-weight: 400;
 }
 #settings:has(#call-scope) .two,
-#settings:has(#voice-key) .two {
+#settings:has(#voice-key) .two,
+#settings:has(#soniox-key) .two {
   padding-top: 12px;
 }
-#voice-key {
+#voice-key,
+#soniox-key {
   width: 100%;
   margin-block: 8px;
 }
@@ -221,6 +223,9 @@
 }
 #provisional {
   color: var(--color-text-2);
+}
+#provisional > span {
+  color: var(--color-text);
 }
 #provisional[data-empty="true"] {
   color: var(--color-text-3);
@@ -304,6 +309,82 @@
 .head [role="heading"] {
   flex: 1;
   overflow-wrap: anywhere;
+}
+.language-slots {
+  align-items: center;
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr) 32px minmax(0, 1fr);
+  margin-top: 12px;
+}
+.language-slot {
+  background: var(--color-well);
+  border-radius: var(--radius-control);
+  box-shadow: inset 0 0 0 1px var(--color-line);
+  min-height: 60px;
+  padding: 8px 10px;
+  text-align: left;
+}
+.language-slot[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--color-ice) 9%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--color-ice);
+}
+.language-slot small {
+  color: var(--color-text-2);
+  display: block;
+  font-size: var(--size-caption);
+  line-height: 1.35;
+}
+.language-slot bdi {
+  display: block;
+  font-size: var(--size-label);
+  font-weight: 620;
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+.language-slot[aria-pressed="true"] small,
+.language-preset {
+  color: var(--color-ice);
+}
+.language-page .rnd:disabled,
+.language-slot:disabled {
+  opacity: 0.6;
+}
+.language-preset svg {
+  flex: none;
+  height: 18px;
+  width: 18px;
+}
+#language-options {
+  height: clamp(136px, calc(var(--reply-room) - 154px), 284px);
+  margin: 0 -12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 12px;
+  scroll-padding: 5px;
+  scrollbar-gutter: stable;
+}
+.language-preset {
+  align-items: center;
+  border-radius: var(--radius-control);
+  display: flex;
+  font-size: var(--size-label);
+  font-weight: 580;
+  gap: 9px;
+  min-height: 36px;
+  padding: 4px 8px;
+  width: 100%;
+}
+.language-preset:hover,
+.language-slot:hover:not(:disabled) {
+  background-color: var(--color-fill-hover);
+}
+.language-page .tip {
+  overflow-wrap: anywhere;
+  padding-block: 10px 12px;
+}
+.language-page .find {
+  margin-bottom: 6px;
 }
 #settings button.ln[data-page] > svg {
   color: var(--color-ice);

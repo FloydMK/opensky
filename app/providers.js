@@ -1,4 +1,4 @@
-const { languageCode } = require("./languages");
+const { languageCode, languageScope } = require("./languages");
 const { localModel, studioId } = require("./local-services");
 const { normalizeBaseUrl } = require("./gateway-url");
 // “clicks” is from earlier versions. Settings no longer offers it.
@@ -205,6 +205,9 @@ function saveConfig(config, prefs, storage, env = process.env) {
         ? prefs.autoListen
         : config.autoListen,
   };
+  // A connection form may keep an existing pair, never create one.
+  if (next.language !== config.language || !Array.isArray(languageScope(next)))
+    delete next.secondaryLanguage;
   if (connectionChanged && next.reviewMode === "never")
     next.reviewMode = "matters";
   if (id === "custom") {

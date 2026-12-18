@@ -33,6 +33,7 @@ function inputFixture(mode = "pending", options = {}) {
     id: 1,
     mode,
     engine,
+    makeStream: options.makeStream,
     display: (phase, text) => events.push([phase, text]),
     conversation: () => {
       events.push("connected");
@@ -281,4 +282,165 @@ test("audio worklet flushes a partial last block once, then stops", () => {
   assert.equal(sent[0].byteLength, 640);
   assert.equal(sent[1].tail.byteLength, 46);
   assert.equal(new Int16Array(sent[1].tail)[22], 8191);
+});
+
+function withSoniox() {
+  const calls = [];
+  let callbacks;
+  const f = inputFixture("pending", {
+    start() {
+      calls.push("local");
+      return Promise.resolve();
+    },
+    makeStream(events) {
+      calls.push("open");
+      callbacks = events;
+      return {
+        push(data) {
+          calls.push(data);
+        },
+        finish() {
+          calls.push("eof");
+        },
+        close() {
+          calls.push("close");
+        },
+      };
+    },
+  });
+  return { ...f, calls, callbacks: () => callbacks };
+}
+test("no connection on a silent tap, cancelled press or unvoiced hold", async () => {
+  for (const kind of ["tap", "cancel", "silence"]) {
+    const { input, feed, calls } = withSoniox();
+    input.begin();
+    feed(15, kind === "cancel" ? 1200 : 0);
+    assert.deepEqual(calls, []);
+    if (kind === "tap") input.tap();
+    if (kind === "silence") {
+      input.hold();
+      feed(160, 0);
+      input.release();
+      input.push(block(0, 0), true);
+    }
+    input.close();
+    assert.deepEqual(calls, []);
+  }
+});
+
+test("Soniox only receives buffered audio after the hold, including the last partial block once", () => {
+  const { input, feed, calls, events, callbacks, jobs } = withSoniox();
+  input.begin();
+  feed(15);
+  assert.deepEqual(calls, []);
+  input.hold();
+  input.hold();
+  feed(3);
+  assert.equal(calls.length, 19);
+  assert.equal(calls[0], "open");
+  callbacks().ready();
+  callbacks().preview("Zapiš the deadline");
+  callbacks().final("Not finished");
+  assert.deepEqual(events.at(-1), ["preview", "Zapiš the deadline"]);
+  input.release();
+  input.release();
+  callbacks().preview("late");
+  assert.deepEqual(events.at(-1), ["seal", undefined]);
+  input.push(block(1300));
+  input.push(block(1500, 32), true);
+  input.push(block(1500, 32), true);
+  assert.equal(calls.at(-1), "eof");
+  assert.equal(calls.at(-2).length, 64);
+  assert.equal(calls.at(-3).readInt16LE(0), 1300);
+  assert.equal(calls.filter(Buffer.isBuffer).length, 20);
+  assert.equal(jobs.length, 0);
+  callbacks().final("Zapiš the deadline a dál nic.");
+  input.close();
+  callbacks().final("late");
+  callbacks().failed("late");
+  assert.deepEqual(events.at(-1), { final: "Zapiš the deadline a dál nic." });
+});
+test("starting after the hold and network failure cannot leak a draft or trigger local replay", () => {
+  const { input, feed, calls, callbacks, events, jobs } = withSoniox();
+  input.hold();
+  input.begin();
+  assert.deepEqual(calls, []);
+  feed(6);
+  assert.equal(calls.length, 7);
+  callbacks().failed("no connection");
+  input.release();
+  input.push(block(0, 0), true);
+  assert.equal(calls.at(-1), "close");
+  assert.deepEqual(events.at(-1), { failed: "no connection" });
+  assert.equal(jobs.length, 0);
+});
+test("a voice tap streams one utterance at a time, obeys pauses and only submits confirmed text", async () => {
+  const { input, feed, calls, callbacks, events, jobs, speech } = withSoniox();
+  input.begin();
+  feed(8);
+  assert.deepEqual(calls, []);
+  input.tap();
+  assert.equal(calls[0], "open");
+  assert.equal(calls.filter(Buffer.isBuffer).length, 8);
+  callbacks().preview("Zítra meeting");
+  feed(32, 0);
+  feed(6);
+  feed(44, 0);
+  assert.ok(!calls.includes("eof"));
+  feed(1, 0);
+  assert.equal(calls.at(-1), "eof");
+  assert.equal(events.filter((x) => x.audio).length, 0);
+  callbacks().final("Zítra meeting nebude.");
+  const first = events.find((x) => x.audio);
+  assert.equal(Buffer.from(first.audio.split(",")[1], "base64").length, 44);
+  assert.equal(
+    await speech.transcript(
+      first.audio,
+      first.pending.controller.signal,
+      first.pending,
+    ),
+    "Zítra meeting nebude",
+  );
+  assert.equal(jobs.length, 0);
+  feed(60, 0);
+  assert.equal(calls.filter((x) => x === "open").length, 1);
+  feed(6);
+  feed(45, 0);
+  assert.equal(calls.filter((x) => x === "open").length, 2);
+  callbacks().final("Thanks.");
+  assert.equal(events.filter((x) => x.audio).length, 2);
+  input.close();
+});
+test("a review, interruption or stop invalidates an unconfirmed voice turn", () => {
+  for (const why of ["review", "interrupt", "stop"]) {
+    const { input, feed, calls, callbacks, events } = withSoniox();
+    input.begin();
+    input.tap();
+    feed(6);
+    feed(45, 0);
+    const previous = callbacks();
+    if (why === "review") input.pause();
+    if (why === "interrupt") feed(6);
+    if (why === "stop") input.close();
+    assert.ok(calls.includes("close"));
+    previous.final("Open the document");
+    previous.failed("stale");
+    assert.equal(events.filter((x) => x.audio || x.failed).length, 0);
+    input.close();
+  }
+});
+test("streaming voice limits reject a truncated turn and stop silent sessions", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const a = withSoniox();
+  a.input.begin();
+  a.input.tap();
+  a.feed(1501);
+  assert.ok(a.events.at(-1).failed);
+  assert.ok(!a.calls.includes("eof"));
+  const b = withSoniox();
+  b.input.begin();
+  b.input.tap();
+  t.mock.timers.tick(90000);
+  assert.ok(b.events.at(-1).failed);
+  assert.deepEqual(b.calls, []);
 });

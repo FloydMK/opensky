@@ -171,13 +171,15 @@ const pages = {
         tr("Voice"),
         !prefs.voice
           ? tr("Off")
-          : prefs.hears === "ai"
-            ? tr("Heard by {service}", {
-                service: tr(serviceName(prefs.provider)),
-              })
-            : prefs.fluidVoice
-              ? "Fluid Speech Pro"
-              : tr("Turned into text on {computer}", { computer: here() }),
+          : prefs.soniox?.enabled
+            ? "Soniox STT v6 · EU"
+            : prefs.hears === "ai"
+              ? tr("Heard by {service}", {
+                  service: tr(serviceName(prefs.provider)),
+                })
+              : prefs.fluidVoice
+                ? "Fluid Speech Pro"
+                : tr("Turned into text on {computer}", { computer: here() }),
       ),
       section("ask", tr("Ask before"), tr(askNames[prefs.reviewMode])),
       section(
@@ -353,6 +355,7 @@ const pages = {
       tip(tr("Your current AI stays connected until the new one works.")),
     ];
   },
+  soniox: () => sonioxPage(),
   conversation: () => voicePage(),
   voiceKey: () => keyPage(),
   voice() {
@@ -363,10 +366,14 @@ const pages = {
         prefs.voice,
         attempt((on) => set("voice", on)),
       ),
-      section("language", tr("Language"), languageName(prefs.language)),
+      section("language", tr("Language"), languageSummary()),
       prefs.voice &&
         toggles(
-          tr("Start listening when Opensky opens"),
+          tr(
+            prefs.soniox?.enabled
+              ? "Start voice with the shortcut"
+              : "Start listening when Opensky opens",
+          ),
           prefs.hears === "ai" &&
             tr(
               "Your voice and screen go to {service} until you stop. This can cost money.",
@@ -375,11 +382,23 @@ const pages = {
           prefs.autoListen,
           attempt((on) => set("autoListen", on)),
         ),
-      hearing(),
+      !prefs.soniox?.enabled && hearing(),
+      prefs.soniox &&
+        (prefs.voice || prefs.soniox.saved) &&
+        section(
+          "soniox",
+          "Soniox STT v6 · EU",
+          prefs.soniox.enabled
+            ? tr("Streaming voice and dictation")
+            : prefs.soniox.saved
+              ? tr("Off")
+              : tr("Add a project key"),
+        ),
       prefs.openaiVoice &&
         section("conversation", tr("OpenAI voice"), "GPT-Live · GPT-Realtime"),
       prefs.voice &&
         prefs.fluidAvailable &&
+        !prefs.soniox?.enabled &&
         toggles(
           "Fluid Speech Pro",
           tr("Turn off to use Whisper. Audio stays on this PC."),
@@ -387,7 +406,7 @@ const pages = {
           attempt((on) => set("fluidVoice", on)),
         ),
       prefs.voice &&
-        prefs.fluidVoice &&
+        (prefs.fluidVoice || prefs.soniox?.enabled) &&
         prefs.autoListen &&
         tip(
           tr(
@@ -397,62 +416,7 @@ const pages = {
         ),
     ];
   },
-  language() {
-    // Let an unaccented query like 'cestina' find 'Čeština' as well.
-    const searchKey = (text) =>
-      text
-        .toLowerCase()
-        .normalize("NFD")
-        .replace(/\p{Diacritic}/gu, "");
-    const find = h("input.find", {
-      placeholder: tr("Search {count} languages", {
-        count: prefs.languages.length,
-      }),
-      "aria-label": tr("Search languages"),
-    });
-    const list = h("div");
-    const all = [
-      {
-        value: "auto",
-        title: tr("Automatic"),
-        detail: tr("Switches as you do"),
-        badge: tr("Suggested"),
-      },
-      ...prefs.languages.map((l) => ({
-        value: l.id,
-        title: l.native || l.label,
-        detail:
-          l.whisper === false && prefs.hears === "here"
-            ? tr("Typing only")
-            : l.native && l.native !== l.label
-              ? l.label
-              : "",
-      })),
-    ];
-    const keys = all.map((l) =>
-      searchKey(l.value + " " + l.title + " " + l.detail),
-    );
-    find.oninput = () => {
-      const query = searchKey(find.value.trim());
-      const shown = all.filter(
-        (l, i) =>
-          // Some have no name on this computer. A search by code finds them.
-          (query || l.title !== l.value) && keys[i].includes(query),
-      );
-      list.replaceChildren(
-        shown.length
-          ? choices(
-              tr("Language"),
-              shown,
-              prefs.language,
-              attempt((id) => set("language", id)),
-            )
-          : tip(tr("No language with that name.")),
-      );
-    };
-    find.oninput();
-    return [find, list];
-  },
+  language: () => languagePage(),
   ask() {
     const never = prefs.reviewMode === "never";
     return [
@@ -519,7 +483,9 @@ const pages = {
       ];
     return [
       caps(prefs.shortcutKeys),
-      prefs.voice && prefs.autoListen && prefs.fluidVoice
+      prefs.voice &&
+      prefs.autoListen &&
+      (prefs.fluidVoice || prefs.soniox?.enabled)
         ? tip(
             tr(
               "Tap {keys} to talk. Hold to dictate for up to 30 seconds, then release to review.",
@@ -585,15 +551,17 @@ const pages = {
     ];
   },
   commands() {
-    const own = prefs.languages.find((l) => l.id === prefs.language)?.examples;
+    const own = [prefs.language, prefs.secondaryLanguage]
+      .filter((id) => id && id !== "en")
+      .flatMap(
+        (id) => prefs.languages.find((l) => l.id === id)?.examples || [],
+      );
     return [
       h(
         ".cmds",
         null,
         ...[
-          ...(own && prefs.language !== "en"
-            ? own.map((text) => ["“" + text + "”", ""])
-            : []),
+          ...[...new Set(own)].map((text) => ["“" + text + "”", ""]),
           ["“Scroll down”", "Any page"],
           ["“Open Calculator”", "Any app"],
           ["“Press Command A”", "Any keys"],
@@ -661,6 +629,7 @@ const titles = {
   models: ["More models", "ai"],
   switch: ["Switch AI", "ai"],
   voice: ["Voice", "main"],
+  soniox: ["Soniox EU", "voice"],
   conversation: ["OpenAI voice", "voice"],
   voiceKey: ["OpenAI API key", "conversation"],
   language: ["Language", "voice"],
@@ -799,7 +768,7 @@ function go(next) {
   page = next;
   panel.classList.toggle(
     "voice-settings",
-    next === "conversation" || next === "voiceKey",
+    next === "conversation" || next === "voiceKey" || next === "soniox",
   );
   draw1(title, back, pages[next]());
   const opener = settings.querySelector(`[data-page="${from}"]`);
@@ -841,14 +810,20 @@ function settingsBack() {
 // is being typed and the focused control.
 function applyPrefs(next) {
   prefs = next;
-  input.lang = prefs.language === "auto" ? "" : prefs.language;
+  input.lang =
+    prefs.language === "auto" || prefs.secondaryLanguage ? "" : prefs.language;
   refresh();
   if (
     !page ||
     recording ||
-    ["conversation", "voiceKey", "instructions", "models", "language"].includes(
-      page,
-    )
+    [
+      "conversation",
+      "voiceKey",
+      "soniox",
+      "instructions",
+      "models",
+      "language",
+    ].includes(page)
   )
     return;
   const top = $("settings").scrollTop;

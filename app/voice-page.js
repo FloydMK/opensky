@@ -109,7 +109,7 @@ function voicePage() {
   return [
     models,
     access,
-    row(tr("Voice"), "", speaker),
+    row(tr("Voice"), prefs.secondaryLanguage ? languageSummary() : "", speaker),
     row(tr("Time limit"), "", duration),
     opens(
       tr("OpenAI API key"),
@@ -129,6 +129,103 @@ function voicePage() {
         : btn("pri", tr("Add a project key"), () => go("voiceKey")),
     ),
   ];
+}
+
+// Trusted clicks and Enter in the isolated preload handle this key. The
+// settings page can see only the saved/enabled flags from the main process.
+function sonioxPage() {
+  const profile = prefs.soniox;
+  if (!profile) return [tip(tr("Turn on Voice first."))];
+  const { saved, enabled, available } = profile;
+  const items = [
+    row("Soniox STT v6", languageSummary(), "EU", enabled ? "ok" : undefined),
+    tip(
+      tr(
+        "Voice and held dictation stream audio to Soniox EU. API charges apply.",
+      ),
+    ),
+    tip(tr("Tap to speak and run requests. Hold to edit before sending.")),
+    !available &&
+      tip(
+        tr(
+          "Use Voice with local speech and choose Automatic, Czech, English or both.",
+        ),
+        "warn",
+      ),
+  ];
+  if (saved) {
+    items.push(
+      row(tr("EU project key"), tr("Encrypted on this PC"), draw("lock")),
+      two(
+        btn("sec", tr("Remove key"), undefined, { id: "soniox-remove" }),
+        enabled
+          ? btn("pri", tr("Use local speech"), undefined, {
+              id: "soniox-disable",
+            })
+          : btn("pri", tr("Use Soniox EU"), undefined, {
+              id: "soniox-enable",
+              disabled: !available,
+            }),
+      ),
+      tip(
+        enabled
+          ? prefs.autoListen
+            ? tr(
+                "On for the shortcut and microphone. OpenAI calls stay separate.",
+              )
+            : tr("On for the microphone button. OpenAI calls stay separate.")
+          : tr("Saved. Turn on Soniox to use this key."),
+      ),
+    );
+  } else {
+    const field = h("input.find", {
+      type: "password",
+      id: "soniox-key",
+      autocomplete: "off",
+      autocapitalize: "off",
+      spellcheck: "false",
+      maxlength: 512,
+      placeholder: tr("EU project key"),
+      "aria-label": tr("EU project key"),
+      "aria-describedby": "soniox-storage",
+    });
+    const save = btn("pri", tr("Save on this PC"), undefined, {
+      id: "soniox-save",
+      disabled: true,
+    });
+    field.oninput = () => {
+      save.disabled = !field.value.trim();
+    };
+    const storage = tip(
+      tr("Windows encrypts the key. Saving it does not turn on streaming."),
+    );
+    storage.id = "soniox-storage";
+    items.push(field, storage, two(save));
+  }
+  items.push(
+    opens(
+      "Soniox Console",
+      "console.soniox.com",
+      quietly(() => sky.invoke("openLink", "https://console.soniox.com/")),
+    ),
+  );
+  return items;
+}
+function sonioxResult(ok) {
+  if (page !== "soniox") return;
+  if (ok) {
+    go("soniox");
+    return;
+  }
+  $("settings").querySelector(".problem")?.remove();
+  const issue = h(
+    "p.problem",
+    { role: "alert" },
+    tr("Check the EU project key and unlock the Windows key store."),
+  );
+  $("settings").append(issue);
+  issue.scrollIntoView({ block: "nearest" });
+  refresh();
 }
 
 function keyPage() {

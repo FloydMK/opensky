@@ -1,4 +1,48 @@
 const korean = {
+  "On for the microphone button. OpenAI calls stay separate.":
+    "마이크 버튼에 사용합니다. OpenAI 통화는 별도입니다.",
+  "Finishing with Soniox…": "Soniox에서 받아쓰기 완료 중…",
+  "Voice and held dictation stream audio to Soniox EU. API charges apply.":
+    "음성 대화와 길게 눌러 하는 받아쓰기의 오디오가 Soniox EU로 전송됩니다. API 요금이 적용됩니다.",
+  "Tap to speak and run requests. Hold to edit before sending.":
+    "짧게 누르면 음성 요청이 실행됩니다. 길게 누르면 전송 전에 편집할 수 있습니다.",
+  "Use Voice with local speech and choose Automatic, Czech, English or both.":
+    "음성에서 로컬 인식을 켜고 자동, 체코어, 영어 또는 두 언어를 선택하세요.",
+  "EU project key": "EU 프로젝트 키",
+  "Remove key": "키 삭제",
+  "Use local speech": "로컬 음성 인식 사용",
+  "Use Soniox EU": "Soniox EU 사용",
+  "On for the shortcut and microphone. OpenAI calls stay separate.":
+    "단축키와 마이크에 사용합니다. OpenAI 통화는 별도입니다.",
+  "Saved. Turn on Soniox to use this key.":
+    "저장했습니다. 이 키를 사용하려면 Soniox를 켜세요.",
+  "Windows encrypts the key. Saving it does not turn on streaming.":
+    "Windows에서 키를 암호화합니다. 저장해도 스트리밍은 켜지지 않습니다.",
+  "Check the EU project key and unlock the Windows key store.":
+    "EU 프로젝트 키를 확인하고 Windows 키 저장소의 잠금을 해제하세요.",
+  "Start voice with the shortcut": "단축키로 음성 시작",
+  "Streaming voice and dictation": "실시간 음성 및 받아쓰기",
+  "Check your Soniox project key and region.":
+    "Soniox 프로젝트 키와 지역을 확인하세요.",
+  "Soniox couldn’t finish. Check your connection and try again.":
+    "Soniox를 완료하지 못했습니다. 연결을 확인하고 다시 시도하세요.",
+  "Check your Soniox balance and usage limits.":
+    "Soniox 잔액 및 사용 한도를 확인하세요.",
+  "Soniox is busy. Try again later.":
+    "Soniox 사용량이 많습니다. 나중에 다시 시도하세요.",
+  "First language": "첫 번째 언어",
+  "Second language": "두 번째 언어",
+  "Swap languages": "언어 순서 바꾸기",
+  "Add language": "언어 추가",
+  "Remove second language": "두 번째 언어 삭제",
+  "Typing only. Local speech is unavailable for this selection.":
+    "이 언어 조합에서는 로컬 음성 인식을 사용할 수 없어요. 글로 입력하세요.",
+  "Replies follow your question. If unclear, use {language}.":
+    "질문의 언어로 답해요. 모호하면 {language}로 답해요.",
+  "Choose a first language to add a second one.":
+    "첫 번째 언어를 선택하면 두 번째 언어를 추가할 수 있어요.",
+  "Choose a second language to switch as you speak.":
+    "두 번째 언어를 선택하면 말할 때 언어를 전환할 수 있어요.",
   "Voice + screen + actions": "음성 + 화면 + 작업",
   "Mute mic": "마이크 끄기",
   "Unmute mic": "마이크 켜기",
@@ -851,6 +895,48 @@ const korean = {
 };
 
 const simplifiedChinese = {
+  "On for the microphone button. OpenAI calls stay separate.":
+    "已为麦克风按钮开启。OpenAI 通话保持独立。",
+  "Finishing with Soniox…": "Soniox 正在完成转写…",
+  "Voice and held dictation stream audio to Soniox EU. API charges apply.":
+    "语音模式及按住听写都会将音频实时传送到 Soniox 欧盟服务。需支付 API 费用。",
+  "Tap to speak and run requests. Hold to edit before sending.":
+    "轻按即可语音执行请求。长按听写可在发送前编辑。",
+  "Use Voice with local speech and choose Automatic, Czech, English or both.":
+    "开启语音及本机识别，选择自动、捷克语、英语或这两种语言。",
+  "EU project key": "欧盟项目密钥",
+  "Remove key": "移除密钥",
+  "Use local speech": "使用本机语音识别",
+  "Use Soniox EU": "使用 Soniox 欧盟服务",
+  "On for the shortcut and microphone. OpenAI calls stay separate.":
+    "已为快捷键和麦克风开启。OpenAI 通话保持独立。",
+  "Saved. Turn on Soniox to use this key.":
+    "已保存。开启 Soniox 后才会使用此密钥。",
+  "Windows encrypts the key. Saving it does not turn on streaming.":
+    "Windows 会加密密钥。保存后不会自动开启实时传输。",
+  "Check the EU project key and unlock the Windows key store.":
+    "请检查欧盟项目密钥并解锁 Windows 密钥存储。",
+  "Start voice with the shortcut": "用快捷键启动语音",
+  "Streaming voice and dictation": "实时语音和听写",
+  "Check your Soniox project key and region.": "请检查 Soniox 项目密钥和区域。",
+  "Soniox couldn’t finish. Check your connection and try again.":
+    "Soniox 无法完成转写。请检查连接并重试。",
+  "Check your Soniox balance and usage limits.":
+    "请检查 Soniox 余额和用量限制。",
+  "Soniox is busy. Try again later.": "Soniox 繁忙。请稍后再试。",
+  "First language": "第一语言",
+  "Second language": "第二语言",
+  "Swap languages": "交换语言顺序",
+  "Add language": "添加语言",
+  "Remove second language": "移除第二语言",
+  "Typing only. Local speech is unavailable for this selection.":
+    "此选择不支持本地语音识别，只能打字输入。",
+  "Replies follow your question. If unclear, use {language}.":
+    "使用提问时的语言回答。无法判断时使用{language}。",
+  "Choose a first language to add a second one.":
+    "选好第一语言后即可添加第二语言。",
+  "Choose a second language to switch as you speak.":
+    "选择第二语言，即可在说话时切换语言。",
   "Voice + screen + actions": "语音、屏幕和操作",
   "Mute mic": "关闭麦克风",
   "Unmute mic": "开启麦克风",
@@ -1706,6 +1792,48 @@ const simplifiedChinese = {
 };
 
 const traditionalChinese = {
+  "On for the microphone button. OpenAI calls stay separate.":
+    "已為麥克風按鈕開啟。OpenAI 通話保持獨立。",
+  "Finishing with Soniox…": "Soniox 正在完成轉錄…",
+  "Voice and held dictation stream audio to Soniox EU. API charges apply.":
+    "語音模式及按住聽寫都會將音訊即時傳送到 Soniox 歐盟服務。需支付 API 費用。",
+  "Tap to speak and run requests. Hold to edit before sending.":
+    "輕按即可語音執行要求。長按聽寫可在送出前編輯。",
+  "Use Voice with local speech and choose Automatic, Czech, English or both.":
+    "開啟語音及本機辨識，選擇自動、捷克語、英語或這兩種語言。",
+  "EU project key": "歐盟專案金鑰",
+  "Remove key": "移除金鑰",
+  "Use local speech": "使用本機語音辨識",
+  "Use Soniox EU": "使用 Soniox 歐盟服務",
+  "On for the shortcut and microphone. OpenAI calls stay separate.":
+    "已為快捷鍵和麥克風開啟。OpenAI 通話保持獨立。",
+  "Saved. Turn on Soniox to use this key.":
+    "已儲存。開啟 Soniox 後才會使用此金鑰。",
+  "Windows encrypts the key. Saving it does not turn on streaming.":
+    "Windows 會加密金鑰。儲存後不會自動開啟即時傳輸。",
+  "Check the EU project key and unlock the Windows key store.":
+    "請檢查歐盟專案金鑰並解鎖 Windows 金鑰儲存區。",
+  "Start voice with the shortcut": "用快捷鍵啟動語音",
+  "Streaming voice and dictation": "即時語音和聽寫",
+  "Check your Soniox project key and region.": "請檢查 Soniox 專案金鑰和區域。",
+  "Soniox couldn’t finish. Check your connection and try again.":
+    "Soniox 無法完成轉錄。請檢查連線並重試。",
+  "Check your Soniox balance and usage limits.":
+    "請檢查 Soniox 餘額和用量限制。",
+  "Soniox is busy. Try again later.": "Soniox 忙碌中。請稍後再試。",
+  "First language": "第一語言",
+  "Second language": "第二語言",
+  "Swap languages": "交換語言順序",
+  "Add language": "新增語言",
+  "Remove second language": "移除第二語言",
+  "Typing only. Local speech is unavailable for this selection.":
+    "此選項不支援本機語音辨識，僅能打字輸入。",
+  "Replies follow your question. If unclear, use {language}.":
+    "使用提問時的語言回答。無法判斷時使用{language}。",
+  "Choose a first language to add a second one.":
+    "選好第一語言後即可新增第二語言。",
+  "Choose a second language to switch as you speak.":
+    "選擇第二語言，即可在說話時切換語言。",
   "Voice + screen + actions": "語音、螢幕和操作",
   "Mute mic": "關閉麥克風",
   "Unmute mic": "開啟麥克風",

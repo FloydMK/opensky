@@ -2,12 +2,36 @@ const { contextBridge, ipcRenderer: ipc } = require("electron");
 // Only this isolated preload can issue a one-use voice gesture. The page
 // cannot manufacture it with sky.send() or a scripted DOM click.
 if (typeof document !== "undefined") {
+  // A secret is accepted only from this password field on a trusted click
+  // or Enter. Never expose a credential-management method through sky.
+  function sonioxKey() {
+    const field = document.getElementById("soniox-key");
+    const save = document.getElementById("soniox-save");
+    if (!field || field.type !== "password" || !save || save.disabled) return;
+    const value = field.value.trim();
+    field.value = "";
+    save.disabled = true;
+    if (value) ipc.send("sonioxControl", "save", value);
+  }
   document.addEventListener(
     "click",
     (event) => {
       if (!event.isTrusted) return;
       const button = event.target.closest?.("button");
       if (!button || button.disabled) return;
+      if (button.id === "soniox-save") return sonioxKey();
+      if (
+        ["soniox-enable", "soniox-disable", "soniox-remove"].includes(button.id)
+      ) {
+        ipc.send("sonioxControl", button.id.slice(7));
+        return;
+      }
+      if (
+        button.id === "go" &&
+        !button.hidden &&
+        !document.getElementById("prompt")?.value.trim()
+      )
+        ipc.send("voiceGesture", "mic");
       if (button.id === "send-transcript") {
         ipc.send("voiceGesture", "draft");
       } else if (button.id === "start-call") {
@@ -39,6 +63,11 @@ if (typeof document !== "undefined") {
         event.isComposing
       )
         return;
+      if (event.target.id === "soniox-key") {
+        event.preventDefault();
+        sonioxKey();
+        return;
+      }
       if (event.target.id === "voice-key") ipc.send("voiceGesture", "save");
       if (
         event.target.id === "transcript" &&

@@ -1,4 +1,4 @@
-const { languageCode } = require("./languages");
+const { languageCode, languagePair } = require("./languages");
 const { pointerMode } = require("./input-guard");
 
 // Settings apply one at a time, as soon as someone changes them. Each has its
@@ -17,7 +17,8 @@ const options = {
   speed: (value) => ["", "priority", "ultrafast"].includes(value),
   pointerMode: (value) => value === pointerMode(value),
   language: (value) =>
-    typeof value === "string" && languageCode(value) === value,
+    languagePair(value) ||
+    (typeof value === "string" && languageCode(value) === value),
   preferences: (value) => typeof value === "string" && value.length <= 3000,
   show: (value) => ["bar", "dock", "both"].includes(value),
   setupStep: (value) =>
@@ -27,6 +28,12 @@ function setOption(config, name, value) {
   if (!Object.hasOwn(options, name) || !options[name](value))
     throw Error("That setting couldn’t be changed.");
   const next = { ...config, [name]: value };
+  // One validated, atomic setting. Selecting Automatic or one language
+  // must never leave a hidden second language behind.
+  if (name === "language") {
+    if (languagePair(value)) [next.language, next.secondaryLanguage] = value;
+    else delete next.secondaryLanguage;
+  }
   // This is their own choice now, so an update leaves it alone.
   if (name === "reviewMode") next.asksLess = true;
   return next;

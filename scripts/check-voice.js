@@ -64,9 +64,81 @@ const fakeKey = "sk-proj-" + "x".repeat(36);
 const caption = "Můžeme pokračovat česky, or switch to English.";
 const chunk = Buffer.alloc(24000).toString("base64");
 let delayStart = false;
+const realtimeTranscripts = [];
+const cloudTurns = [];
+const projectKey = "test-project-" + "x".repeat(36);
+const lead = "Do poznámek napiš ";
+const suffix = "the deadline is next Friday a nic neposílej.";
+class SonioxMock extends EventEmitter {
+  constructor(options) {
+    super();
+    assert.equal(options.headers.Authorization, "Bearer " + projectKey);
+    assert.equal(options.followRedirects, false);
+    this.readyState = 0;
+    this.bufferedAmount = 0;
+    this.bytes = 0;
+    cloudTurns.push(this);
+    setImmediate(() => {
+      if (!this.readyState) {
+        this.readyState = 1;
+        this.emit("open");
+      }
+    });
+  }
+  send(data, { binary }) {
+    if (!this.start) {
+      assert.equal(binary, false);
+      this.start = JSON.parse(data);
+      assert.deepEqual(this.start, {
+        model: "stt-rt-v6",
+        audio_format: "pcm_s16le",
+        num_channels: 1,
+        sample_rate: 16000,
+        language_hints: ["cs", "en"],
+        enable_endpoint_detection: false,
+      });
+    } else if (binary) {
+      assert.ok(
+        Buffer.isBuffer(data) &&
+          data.length <= 640 &&
+          data.length &&
+          !this.ended,
+      );
+      this.bytes += data.length;
+      if (this.bytes === 5120)
+        this.answer({
+          tokens: [
+            { text: lead, is_final: true },
+            { text: "the deadline is next Thursday", is_final: false },
+          ],
+        });
+    } else {
+      assert.equal(data, "");
+      assert.ok(!this.ended);
+      this.ended = true;
+    }
+  }
+  answer(data) {
+    this.emit("message", Buffer.from(JSON.stringify(data)), false);
+  }
+  complete() {
+    assert.ok(this.ended);
+    this.answer({ tokens: [{ text: suffix, is_final: true }] });
+    this.answer({ tokens: [], finished: true });
+  }
+  close() {
+    this.readyState = 3;
+    this.emit("close");
+  }
+  terminate() {
+    this.close();
+  }
+}
 class Socket extends EventEmitter {
   constructor(url, options) {
     super();
+    if (url === "wss://stt-rt.eu.soniox.com/transcribe-websocket")
+      return new SonioxMock(options);
     assert.equal(options.headers.Authorization, "Bearer " + fakeKey);
     this.isLive = url === "wss://api.openai.com/v1/live/sessions";
     assert.ok(
@@ -245,6 +317,11 @@ Object.assign(require("../app/codex"), {
           close() {}
         },
       );
+      assert.match(
+        callbacks.preferences,
+        /Czech and English.*ambiguous, reply in Czech/,
+      );
+      assert.deepEqual(callbacks.language, ["cs", "en"]);
       const original = this.speech.useLocalTranscription.bind(this.speech);
       this.speech.useLocalTranscription = (...args) => {
         tap++;
@@ -252,7 +329,18 @@ Object.assign(require("../app/codex"), {
       };
     }
     async start() {}
-    async ask(text) {
+    async ask(text, audio, pending) {
+      if (audio && pending) {
+        assert.equal(Buffer.from(audio.split(",")[1], "base64").length, 44);
+        realtimeTranscripts.push(
+          await this.speech.transcript(
+            audio,
+            pending.controller.signal,
+            pending,
+          ),
+        );
+        return this.done("Synthetic voice reply");
+      }
       edits.push(text);
       this.done("Synthetic reply");
     }
@@ -357,7 +445,7 @@ async function verify() {
     navigator.mediaDevices.getDisplayMedia=async()=>{displayAttempts++;throw Error("No display access");};
     navigator.mediaDevices.getUserMedia=async()=>{
       const ctx=new AudioContext(),dest=ctx.createMediaStreamDestination(),osc=ctx.createOscillator();
-      if(!window.quiet)osc.connect(dest);osc.start();await ctx.resume();
+      window.testTone=osc;if(!window.quiet)osc.connect(dest);osc.start();await ctx.resume();
       tracks.push(dest.stream.getAudioTracks()[0]);generators.push(ctx);
       return dest.stream;
     };
@@ -412,6 +500,104 @@ async function verify() {
       });
     }
   }
+  // Exercise the real picker, IPC, settings file and keyboard with a
+  // disposable profile. No user microphone or desktop is needed.
+  bar.show();
+  await run("openSettings('language')");
+  const search = async (value) => {
+    await run(`(() => {
+      const field = document.querySelector(".language-page .find");
+      field.focus();
+      field.value = ${JSON.stringify(value)};
+      field.dispatchEvent(new Event("input"));
+    })()`);
+  };
+  const pairCheck = async (first, second) => {
+    await check(`prefs.language===${JSON.stringify(first)} &&
+      prefs.secondaryLanguage===${JSON.stringify(second)} && !document.querySelector('.language-page[aria-busy]')`);
+    const saved = prefs();
+    assert.equal(saved.language, first);
+    assert.equal(saved.secondaryLanguage, second);
+    assert.equal(saved.reviewMode, "matters");
+    assert.equal(saved.provider, "chatgpt");
+  };
+  await check('page==="language" && document.activeElement.matches(".find")');
+  assert.equal(await run('$("language-second").disabled'), true);
+  await picture("language-auto");
+  await search("cestina");
+  key("Enter");
+  await pairCheck("cs");
+  assert.equal(await run("input.lang"), "cs");
+  await click("#language-second");
+  await search("cestina");
+  assert.equal(
+    await run('$("language-options").querySelectorAll(".md").length'),
+    0,
+  );
+  await search("en");
+  key("Down");
+  await check('document.activeElement.matches("#language-options .md")');
+  // Chromium activates a focused button on the Enter character event.
+  for (const type of ["keyDown", "char", "keyUp"])
+    content.sendInputEvent({ type, keyCode: type === "char" ? "\r" : "Enter" });
+  await pairCheck("cs", "en");
+  assert.equal(await run("input.lang"), "");
+  await check(
+    '$("language-hint").textContent.includes("Czech") && prefs.fluidVoice',
+  );
+  await picture("languages");
+  await click("#language-swap");
+  await pairCheck("en", "cs");
+  await check(
+    '$("language-hint").textContent.includes("English") && prefs.fluidVoice',
+  );
+  await click("#language-swap");
+  await pairCheck("cs", "en");
+  await click("#language-second");
+  await click("#language-options .md");
+  await pairCheck("cs");
+  await click("#language-first");
+  await click("#language-options .md");
+  await pairCheck("auto");
+  await click("#language-pair-cs-en");
+  await pairCheck("cs", "en");
+  assert.equal(
+    await run(
+      'sky.invoke("set","language",["en","en"]).then(()=>false,()=>true)',
+    ),
+    true,
+  );
+  await pairCheck("cs", "en");
+  assert.equal(
+    await run('sky.invoke("settings").then(x=>x.secondaryLanguage)'),
+    "en",
+  );
+  await run("settingsBack()");
+  await check(
+    'page==="voice" && document.querySelector(\'[data-page="language"]\').textContent.includes("English")',
+  );
+  await picture("voice-languages");
+  await run("closeSettings()");
+  assert.equal(await run("tracks.length"), 0);
+  assert.equal(sockets.length, 0);
+  down = true;
+  shortcut();
+  await check("localVoice?.held && localVoice.preview");
+  await run('sky.invoke("set","language",["en","cs"]).then(()=>true)');
+  down = false;
+  await check(
+    '!voice && !stream && !context && !localVoice && !reviewId && mode==="idle"',
+  );
+  await pairCheck("en", "cs");
+  assert.equal(await run("tracks.at(-1).readyState"), "ended");
+  await wait(120);
+  assert.equal(await run("!!reviewId"), false);
+  assert.equal(edits.length, 0);
+  await run('sky.invoke("set","language",["cs","en"]).then(()=>true)');
+  await pairCheck("cs", "en");
+  console.log(
+    "Language search, keyboard, order, removal, preset, validation, saved settings and cancellation during dictation passed",
+  );
   async function hold() {
     down = true;
     shortcut();
@@ -506,6 +692,128 @@ async function verify() {
   console.log(
     "No scripted starts, no unprompted key changes, encrypted project key and redacted preferences passed",
   );
+  // This is the actual isolated preload and main process. The only speech
+  // source is the oscillator above. No service receives test audio or keys.
+  const priorOpenAI = prefs().voiceSecret;
+  await run('openSettings("voice")');
+  await click('[data-page="soniox"]');
+  await check('page==="soniox" && $("soniox-key").type==="password"');
+  await picture("soniox-key");
+  await run(
+    '$("soniox-key").value=' +
+      JSON.stringify(projectKey) +
+      ';$("soniox-key").dispatchEvent(new Event("input"));$("soniox-save").click();sky.send("sonioxControl","enable");true',
+  );
+  await wait(60);
+  assert.equal(prefs().sonioxSecret, undefined);
+  await click("#soniox-save");
+  await check(
+    'prefs.soniox.saved && !prefs.soniox.enabled && !!$("soniox-enable")',
+  );
+  assert.equal(prefs().voiceSecret, priorOpenAI);
+  assert.ok(
+    prefs().sonioxSecret && !JSON.stringify(prefs()).includes(projectKey),
+  );
+  assert.equal(
+    await run('JSON.stringify(prefs).includes("sonioxSecret")'),
+    false,
+  );
+  await run('$("soniox-enable").click()');
+  await wait(40);
+  assert.equal(prefs().sonioxVoice, undefined);
+  assert.equal(cloudTurns.length, 0);
+  await click("#soniox-enable");
+  await check(
+    'prefs.soniox.enabled && !prefs.fluidVoice && !!$("soniox-disable")',
+  );
+  assert.equal(prefs().sonioxRegion, "eu");
+  await picture("soniox-enabled");
+  await run("settingsBack()");
+  await check('!$("settings").textContent.includes("never saved or sent")');
+  await picture("soniox-options");
+  await run("closeSettings()");
+  for (const automatic of [true, false]) {
+    assert.equal(
+      await run('sky.invoke("voice",' + automatic + ").then(x=>!!x)"),
+      false,
+    );
+  }
+  assert.equal(cloudTurns.length, 0);
+  const localCount = decoded.length;
+  down = true;
+  shortcut();
+  await check(
+    'localVoice?.held && localVoice.soniox && localVoice.preview?.includes("Thursday")',
+  );
+  assert.equal(await run('$("words").textContent.includes("Soniox EU")'), true);
+  assert.equal(cloudTurns.length, 1);
+  assert.equal(await run("context.sampleRate"), 16000);
+  await deniedDisplay();
+  assert.equal(
+    await run('$("provisional").firstElementChild.textContent'),
+    lead.trim(),
+  );
+  await picture("soniox-preview");
+  down = false;
+  await until(() => cloudTurns[0].ended, "held Soniox EOF");
+  assert.equal(await run("tracks.at(-1).readyState"), "ended");
+  assert.equal(await run("!!reviewId"), false);
+  cloudTurns[0].complete();
+  await check('mode==="draft" && !voice && !stream && !context');
+  assert.equal(await run("editor.value"), lead + suffix);
+  assert.equal(cloudTurns[0].readyState, 3);
+  assert.equal(edits.length, 1);
+  await picture("soniox-review");
+  key("Escape");
+  await check('!reviewId && !editor.value && mode==="idle"');
+  assert.equal(edits.length, 1);
+  down = false;
+  shortcut();
+  await check(
+    "voice && localVoice?.soniox && !localVoice.held && localVoice.preview",
+  );
+  assert.equal(cloudTurns.length, 2);
+  await run("window.testTone.disconnect()");
+  await until(() => cloudTurns[1].ended, "voice turn EOF");
+  assert.deepEqual(realtimeTranscripts, []);
+  cloudTurns[1].complete();
+  await until(() => realtimeTranscripts.length === 1, "final voice transcript");
+  assert.deepEqual(realtimeTranscripts, [lead + suffix.slice(0, -1)]);
+  await click("#stop");
+  await check("!voice && !stream && !localVoice");
+  await run("closeSheet()");
+  await click("#go");
+  await check("localVoice?.soniox && localVoice.preview");
+  assert.equal(cloudTurns.length, 3);
+  await click("#stop");
+  await check("!voice && !stream && !localVoice");
+  assert.equal(cloudTurns[2].readyState, 3);
+  cloudTurns[2].answer({
+    finished: true,
+    tokens: [{ text: "late", is_final: true }],
+  });
+  assert.equal(realtimeTranscripts.length, 1);
+  down = true;
+  shortcut();
+  await check("localVoice?.held && localVoice.preview");
+  down = false;
+  await until(() => cloudTurns.at(-1).ended, "aborted hold EOF");
+  cloudTurns.at(-1).answer({ error_code: 401, error_message: projectKey });
+  await check(
+    '!reviewId && !localVoice && !voice && !stream && hint.includes("Soniox")',
+  );
+  assert.ok(
+    !(await run('document.body.innerText+" "+hint')).includes(projectKey),
+  );
+  assert.equal(decoded.length, localCount);
+  assert.equal(sockets.length, 0);
+  assert.equal(cloudTurns.length, 4);
+  assert.equal(edits.length, 1);
+  await run('openSettings("conversation")');
+  console.log(
+    "Soniox EU encrypted opt-in, tap, physical mic, held review, Stop, Esc and interrupted finalisation passed",
+  );
+
   await picture("menu");
   const modelButton = (n) => ".mds .md:nth-child(" + n + ")";
   for (const [index, model] of [
@@ -537,6 +845,10 @@ async function verify() {
     );
     await until(() => played > before, "playback progress");
     const ws = sockets.at(-1);
+    assert.match(
+      ws.session.instructions,
+      /Czech and English.*ambiguous, reply in Czech/,
+    );
     if (!index) {
       ws.event({ type: "session.input_transcript.delta", delta: "Prosím " });
       ws.event({
@@ -624,6 +936,10 @@ async function verify() {
   await check("audioReady && conversation?.control && busy");
   const shared = sockets.at(-1);
   assert.equal(shared.session.tools.length, 1);
+  assert.match(
+    shared.session.instructions,
+    /Czech and English.*ambiguous, reply in Czech/,
+  );
   await deniedDisplay();
   await wait(400);
   assert.equal(await run("displayAttempts"), 0);
@@ -653,9 +969,30 @@ async function verify() {
   );
   await click("#talk");
   await click('[data-page="voiceKey"]');
+  assert.equal(cloudTurns.length, 4);
   await click("#remove-voice-key");
   await check('page==="conversation" && !prefs.openaiVoice.saved');
   assert.equal(prefs().voiceSecret, undefined);
+  assert.ok(prefs().sonioxSecret);
+  await run('openSettings("soniox")');
+  await click("#soniox-disable");
+  await check(
+    "!prefs.soniox.enabled && prefs.fluidVoice && prefs.soniox.saved",
+  );
+  // Never silently resume cloud dictation when coming back from a language
+  // which uses a different speech path.
+  await click("#soniox-enable");
+  await check("prefs.soniox.enabled");
+  await run('sky.invoke("set","language","fr").then(()=>true)');
+  assert.equal(prefs().sonioxVoice, undefined);
+  await run('sky.invoke("set","language",["cs","en"]).then(()=>true)');
+  await run('openSettings("soniox")');
+  await check("prefs.soniox.saved && !prefs.soniox.enabled");
+  await click("#soniox-remove");
+  await check('!prefs.soniox.saved && !!$("soniox-key")');
+  assert.equal(prefs().sonioxSecret, undefined);
+  assert.equal(prefs().sonioxVoice, undefined);
+  assert.equal(prefs().sonioxRegion, undefined);
   await run("closeSettings()");
   shortcut();
   await check("audioReady && !!localVoice");

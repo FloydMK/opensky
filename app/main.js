@@ -34,6 +34,7 @@ const { promisify } = require("node:util");
 const { setTimeout: delay } = require("node:timers/promises");
 const {
   languageCatalog,
+  languageScope,
   languageCode,
   languageInstructions,
   whisperLanguage,
@@ -363,6 +364,8 @@ const guard = new Guard({
     let keyboard = false,
       clicked = false,
       touched = false;
+    // Never carry sound from an approval into a cloud utterance.
+    dictation?.pause();
     const spoken = await canHearAnswer(proposal.signal);
     const front = mac ? keepFront({ read: frontApp, delay }) : null;
     let allowed;
@@ -425,7 +428,7 @@ function reviewMode() {
 let answer, answered;
 async function canHearAnswer(signal) {
   if (call) return false;
-  if (!voice || !whisperLanguage(config.language)) return false;
+  if (!voice || !whisperLanguage(languageScope(config))) return false;
   return Promise.race([
     ready("whisper", fetch, signal).then(
       () => true,
@@ -435,7 +438,7 @@ async function canHearAnswer(signal) {
   ]);
 }
 function listenForAnswer({ words, answer: reply, level }) {
-  const language = languageCode(config.language);
+  const language = languageScope(config);
   const heard = new Answer({
     rate: live?.rate || 24000,
     words,
@@ -582,6 +585,19 @@ async function checkForUpdates() {
   await updates.check();
 }
 function write(next) {
+  // A change of assistant or speech route must not quietly restore a
+  // previous cloud choice when the user comes back from a local mode.
+  if (
+    next.sonioxVoice &&
+    (next.voice === false ||
+      next.provider !== config.provider ||
+      next.localVoice !== config.localVoice ||
+      next.routerAudio !== config.routerAudio ||
+      !acceptsMotionInput(next))
+  ) {
+    next = { ...next };
+    delete next.sonioxVoice;
+  }
   fs.writeFileSync(configPath, JSON.stringify(next), { mode: 0o600 });
   config = next;
 }
@@ -601,6 +617,7 @@ function change(name, value) {
       "speed",
       "localVoice",
       "fluidVoice",
+      "autoListen",
       "voice",
     ].includes(name)
   )
@@ -661,7 +678,7 @@ ipcMain.on("voiceGesture", (event, kind) => {
     availableForCall(event) &&
     !voice &&
     !dictation &&
-    ["talk", "share", "save", "remove"].includes(kind)
+    ["talk", "share", "save", "remove", "mic"].includes(kind)
   )
     gesture = { kind, at: performance.now() };
 });
@@ -707,6 +724,45 @@ ipcMain.handle("voiceKey", async (event, key) => {
   }
   return settings();
 });
+// The isolated preload owns these four physical buttons. There is no
+// general renderer method for reading, writing or activating a Soniox key.
+function canChangeSoniox(event) {
+  return (
+    windows &&
+    fromBar(event) &&
+    bar.isFocused() &&
+    config.onboarded &&
+    !setup?.active &&
+    !voice &&
+    !busy &&
+    !call &&
+    !reviewing() &&
+    !dictation &&
+    draftId === undefined
+  );
+}
+let savingSoniox = false;
+ipcMain.on("sonioxControl", async (event, action, key) => {
+  if (!canChangeSoniox(event) || savingSoniox) {
+    if (fromBar(event)) ui("sonioxResult", false);
+    return;
+  }
+  savingSoniox = true;
+  const before = config;
+  try {
+    if (action === "enable" && !sonioxOptions()?.available) throw Error();
+    const next = await changeSoniox(before, action, "eu", key, safeStorage);
+    if (before !== config || !canChangeSoniox(event)) throw Error();
+    write(next);
+    if (useSoniox()) fluid?.close();
+    refreshSettings();
+    ui("sonioxResult", true);
+  } catch {
+    ui("sonioxResult", false);
+  } finally {
+    savingSoniox = false;
+  }
+});
 ipcMain.handle("conversation", async (event, options) => {
   if (
     !consumeGesture(event, options?.control ? "share" : "talk") ||
@@ -718,7 +774,7 @@ ipcMain.handle("conversation", async (event, options) => {
   const id = ++voiceSequence;
   const current = new VoiceCall(
     id,
-    options,
+    { ...options, language: languageScope(config) },
     (name, data) => {
       if (call === current) ui(name, data);
     },
@@ -786,12 +842,15 @@ ipcMain.on("played", (event, id, serial, ms) => {
   if (fromBar(event) && call && id === call.id) call.progress(serial, ms);
 });
 function settings() {
+  const scope = languageScope(config);
+  const secondaryLanguage = Array.isArray(scope) ? scope[1] : undefined;
   if (waylandOnly)
     return {
       wayland: true,
       locale,
       platform: process.platform,
       language: languageCode(config.language),
+      secondaryLanguage,
       languages: languageCatalog(),
     };
   // A broken autostart path must not stop the rest of Settings from loading.
@@ -801,6 +860,7 @@ function settings() {
     version: app.getVersion(),
     packaged: app.isPackaged,
     openaiVoice: voiceOptions(),
+    soniox: sonioxOptions(),
     automaticUpdates: config.automaticUpdates !== false,
     updatesItself: updates.installs(),
     updateProgress,
@@ -814,6 +874,7 @@ function settings() {
     // Who turns speech into text: this computer or the AI itself.
     hears: hearsDirectly() ? "ai" : "here",
     language: languageCode(config.language),
+    secondaryLanguage,
     languages: languageCatalog(),
     preferences: config.preferences || "",
     slow: !!config.slow,
@@ -847,27 +908,45 @@ function settings() {
 }
 // The optional runtime lives beside the packaged app, never in the profile.
 // A device or language without this bundle keeps its existing voice path.
+const {
+  SonioxStream,
+  sonioxProfile,
+  changeSoniox,
+  sonioxKey,
+} = require("./soniox");
 const { bundledFluid } = require("./fluid-engine");
-const { FluidInput, acceptsFluid, tooLong } = require("./fluid-input");
+const { FluidInput, acceptsMotion, tooLong } = require("./fluid-input");
 const fluid = windows
   ? bundledFluid(app.isPackaged && process.resourcesPath)
   : null;
 let dictation,
   draftId,
   voiceSequence = 0;
-function fluidAvailable() {
-  return acceptsFluid({
+function acceptsMotionInput(settings = config) {
+  return acceptsMotion({
     platform: process.platform,
     arch: process.arch,
-    bundled: !!fluid,
     custom: !!process.env.OPENSKY_WHISPER_PORT,
     direct: hearsDirectly(),
     provider: provider(),
-    language: languageCode(config.language),
+    language: languageScope(settings),
   });
 }
+function fluidAvailable() {
+  return !!fluid && acceptsMotionInput();
+}
+function sonioxOptions() {
+  if (!windows || !config.onboarded) return;
+  return sonioxProfile(config, config.voice !== false && acceptsMotionInput());
+}
+function useSoniox() {
+  return sonioxOptions()?.enabled === true;
+}
 function useFluid() {
-  return fluidAvailable() && config.fluidVoice !== false;
+  return fluidAvailable() && config.fluidVoice !== false && !useSoniox();
+}
+function usesDictation() {
+  return useSoniox() || useFluid();
 }
 function clearDictation() {
   dictation?.close();
@@ -876,18 +955,31 @@ function clearDictation() {
 }
 function newDictation(mode) {
   const id = ++voiceSequence;
+  const source = useSoniox() ? config : null;
+  const soniox = !!source;
   const current = new FluidInput({
     id,
     mode,
-    engine: fluid,
+    engine: soniox ? null : fluid,
+    makeStream: soniox
+      ? (callbacks) =>
+          new SonioxStream({
+            ...callbacks,
+            region: "eu",
+            language: languageScope(source),
+            readKey: () => sonioxKey(source, safeStorage),
+          })
+      : undefined,
     conversation: connect,
-    display: (phase, text) => {
+    display: (phase, text, fixed) => {
       if (dictation !== current) return;
       if (phase === "seal") {
         busy = true;
-        presence?.setToolTip(tr("Transcribing locally…"));
+        presence?.setToolTip(
+          soniox ? tr("Finishing with Soniox…") : tr("Transcribing locally…"),
+        );
       }
-      ui("dictation", { id, phase, text });
+      ui("dictation", { id, phase, text, fixed, soniox });
     },
     failed: (message) => {
       if (dictation !== current) return;
@@ -905,7 +997,7 @@ function newDictation(mode) {
       stop();
       draftId = id;
       show({ listen: false, news: false });
-      ui("dictated", { id, text });
+      ui("dictated", { id, text, soniox });
     },
   });
   return (dictation = current);
@@ -928,7 +1020,7 @@ ipcMain.on("declineVoice", (event, id) => {
 });
 function automaticVoice() {
   return listensOnOpen(config, {
-    voiceHere: !!whisper,
+    voiceHere: !!whisper || useSoniox(),
     direct: hearsDirectly(),
   });
 }
@@ -991,7 +1083,7 @@ handle("setup", async (action, value) => {
   if (action === "helper" && ["ctl", "scr"].includes(value))
     return setup.showHelper(value);
   if (action === "listen") {
-    if (!whisperLanguage(config.language)) throw Error("Typing only.");
+    if (!whisperLanguage(languageScope(config))) throw Error("Typing only.");
     await ready("whisper");
     // Loading takes a moment. Never listen once they've left that screen.
     if (setup.step !== "voice") return;
@@ -1270,7 +1362,10 @@ function choose(id) {
   if (draftId !== undefined) return show({ listen: false, news: false });
   if (id === "settings" && voice) stop();
   show({ listen: false });
-  if (id === "listen") ui("listen");
+  if (id === "listen") {
+    if (useSoniox()) gesture = { kind: "mic", at: performance.now() };
+    ui("listen");
+  }
   if (id === "settings") ui("open", "main");
 }
 // Opening the bar starts listening. Coming back to one that was only out of
@@ -1295,7 +1390,7 @@ async function show({ listen = true, news = true } = {}) {
   ui("focus");
   if (waylandOnly && previous?.error) problem(previous.error.message);
   if (news) tellNews();
-  if (opened && !busy && !voice) ui("opened");
+  if (opened && !busy && !voice && !useSoniox()) ui("opened");
 }
 // The bar stays above other windows, so it would cover GNOME's dialog.
 async function share() {
@@ -1457,6 +1552,7 @@ function stop(message = "") {
   if (message) problem(message);
 }
 function listeningTip() {
+  if (dictation?.makeStream) return "Soniox EU";
   if (call)
     return call.control
       ? tr("Opensky · Sharing screen and microphone")
@@ -2123,6 +2219,7 @@ function connect(spoken, projectKey) {
     );
   clearTimeout(idleTimer);
   if (live) return live;
+  const language = languageScope(config);
   const mode = spoken ? "api" : provider();
   const key = spoken ? projectKey : apiKey();
   if (slots[mode] && mode !== "custom" && !key)
@@ -2169,10 +2266,10 @@ function connect(spoken, projectKey) {
     },
     audioEnabled: !!config.routerAudio,
     localVoice: mode === "chatgpt" && !!config.localVoice,
-    language: languageCode(config.language),
+    language,
     preferences: spoken
       ? ""
-      : [languageInstructions(config.language), config.preferences]
+      : [config.preferences, languageInstructions(language)]
           .filter(Boolean)
           .join("\n"),
     cancel,
@@ -2184,10 +2281,10 @@ function connect(spoken, projectKey) {
     },
     observe: (frame, share = true) =>
       guard.observe(frame, !spoken && share && config.shareControls === true),
-    point: (text) => guard.point(text, config.language),
+    point: (text) => guard.point(text, language),
     partial: (text) => ui("partial", text),
     numbers: (text) => {
-      const command = numberCommand(text, numbers.active, config.language);
+      const command = numberCommand(text, numbers.active, language);
       if (command !== undefined) return navigate(command);
       numbers.clear();
     },
@@ -2329,7 +2426,7 @@ ipcMain.handle("voice", async (event, automatic = false, id) => {
     (!Number.isSafeInteger(id) ||
       id !== dictation?.id ||
       !automatic ||
-      !useFluid() ||
+      !usesDictation() ||
       setup?.active)
   )
     return;
@@ -2347,6 +2444,14 @@ ipcMain.handle("voice", async (event, automatic = false, id) => {
     }
     return { capture: false, rate: 16000 };
   }
+  // A launch, automatic reopen, trial or renderer-only request cannot grant
+  // microphone access to a paid cloud session. Native shortcuts carry an ID.
+  if (
+    useSoniox() &&
+    id === undefined &&
+    (automatic !== false || !consumeGesture(event, "mic"))
+  )
+    return;
   const requested = epoch;
   try {
     return await startListening(requested, automatic === true, id);
@@ -2362,7 +2467,7 @@ async function startListening(requested, automatic, id) {
     setup.open("ai");
     return;
   }
-  if (!hearsDirectly() && !whisperLanguage(config.language))
+  if (!hearsDirectly() && !whisperLanguage(languageScope(config)))
     throw Error(
       "Opensky can’t turn this language into text on this computer yet. Type instead, or choose another language.",
     );
@@ -2374,7 +2479,7 @@ async function startListening(requested, automatic, id) {
     });
   if (requested !== epoch) return;
   request = "";
-  if (useFluid() && !setup?.active) {
+  if (usesDictation() && !setup?.active) {
     if (voice || busy || reviewing()) return;
     const current = dictation ?? newDictation("tap");
     if (id !== undefined && id !== current.id) return;
@@ -2390,6 +2495,7 @@ async function startListening(requested, automatic, id) {
       rate: 16000,
       dictation: current.id,
       mode: current.mode,
+      soniox: !!current.makeStream,
     };
   }
   const client = connect();
@@ -2503,7 +2609,7 @@ function runWorkflow(input, voice, failed) {
 // to model requests, numbered controls or the normal desktop driver.
 async function waylandCommand(event, input) {
   if (!bar?.isFocused() || event.sender !== bar.webContents) return;
-  const step = shortcuts.match(input, config.language);
+  const step = shortcuts.match(input, languageScope(config));
   if (!["scroll", "copy_region", "open", "label"].includes(step?.action))
     return end("note", tr(localOnlyMessage));
   cancel();
@@ -2577,7 +2683,7 @@ ipcMain.on("command", (event, input, id) => {
       voice ||
       reviewing() ||
       setup?.active ||
-      !useFluid()
+      !usesDictation()
     ) {
       if (dictated) ui("submitted", { id, accepted: false });
       return;
@@ -2616,7 +2722,7 @@ ipcMain.on("next", (event, act) => {
   // A live conversation has no words to repeat.
   if (!request) return ui("listen");
   const local =
-    shortcuts.match(request, config.language) || isWorkflow(request);
+    shortcuts.match(request, languageScope(config)) || isWorkflow(request);
   run(
     act === "retry" || local
       ? request
@@ -2625,14 +2731,15 @@ ipcMain.on("next", (event, act) => {
   );
 });
 async function run(input, dictated = false) {
+  const language = languageScope(config);
   acted = false;
-  const command = numberCommand(input, numbers.active, config.language);
+  const command = numberCommand(input, numbers.active, language);
   if (command === undefined) numbers.clear();
   const step =
     command === undefined
-      ? shortcuts.match(input, config.language)
+      ? shortcuts.match(input, language)
       : { action: "numbers", command };
-  const target = !step && pointTarget(input, config.language);
+  const target = !step && pointTarget(input, language);
   const saved = isWorkflow(input);
   // File operations stay local on GNOME. Replay still requests sharing.
   const localWorkflow = driver.gnome && saved && managesWorkflows(input);
@@ -2698,7 +2805,7 @@ async function run(input, dictated = false) {
         arm();
         status(tr("Looking at your screen"));
       }
-      if (await guard.point(input, config.language)) {
+      if (await guard.point(input, language)) {
         if (token === epoch) finish(tr("Marked"));
         return;
       }
@@ -2810,7 +2917,12 @@ else
       try {
         const saved = JSON.parse(fs.readFileSync(configPath, "utf8"));
         if (saved && typeof saved === "object")
-          config = waylandOnly ? { language: saved.language } : askLess(saved);
+          config = waylandOnly
+            ? {
+                language: saved.language,
+                secondaryLanguage: saved.secondaryLanguage,
+              }
+            : askLess(saved);
       } catch {
         console.warn("Could not read preferences. Using defaults.");
       }
@@ -2895,9 +3007,9 @@ else
       setup = new Setup({
         permissions: permissionState,
         transcribe: (audio, signal) =>
-          transcribe(audio, fetch, signal, languageCode(config.language), tr),
+          transcribe(audio, fetch, signal, languageScope(config), tr),
         isScroll: (text) =>
-          shortcuts.match(text, config.language)?.action === "scroll",
+          shortcuts.match(text, languageScope(config))?.action === "scroll",
         stopListening: () => {
           ui("reset");
           bar.hide();
@@ -2914,7 +3026,7 @@ else
       if (windows && !setup?.active && config.onboarded && automaticVoice()) {
         if (voice || busy || reviewing()) return stop();
         show({ listen: false, news: false });
-        if (useFluid()) return shortcutVoice(down);
+        if (usesDictation()) return shortcutVoice(down);
         ui("opened", "shortcut");
         return;
       }

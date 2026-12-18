@@ -27,11 +27,15 @@ Opensky can click and type in apps with your desktop permissions. A model can mi
 
 ### Motion voice options on Windows
 
-For [Motion voice](docs/motion-voice.md), the optional Fluid bundle replaces local Whisper transcription on supported connections and languages. Holding the shortcut buffers one utterance locally. Only an explicit submission of the edited draft enters the command pipeline. A short press retains the normal voice workflow, including automatic actions.
+With [local Motion voice](docs/motion-voice.md), the optional Fluid bundle replaces local Whisper transcription on supported connections and languages. Holding the shortcut buffers one utterance locally. Only an explicit submission of the edited draft enters the command pipeline. A short press retains the normal voice workflow, including automatic actions.
+
+**Soniox STT v6 · EU** is a separate, optional paid transcription service for both ordinary voice and held dictation. It starts off. A trusted click in Settings enables it after you save your own key. Starting Opensky, opening the bar or saving the key does not start a cloud recording. When you invoke voice, speech detection happens on this computer. The audio sent to Soniox includes a short lead-in and may include background speech. The main process sends microphone audio, the audio format and optional language hints to `stt-rt.eu.soniox.com` over TLS. Only an EU project key works. There are no redirects, retries, other regions or audio fallbacks. The setting does not send screenshots, your language model's credentials, instructions or clipboard to Soniox. [Soniox describes its handling of content and metadata](https://docs.soniox.com/data-residency).
+
+Ordinary voice can act on the confirmed transcript under your normal controls. Use a hold to review and edit before submitting. Esc cancels pending work but cannot recall audio already transmitted. An accepted request can share text and screen context with the configured assistant. Approval answers are handled locally. The API key is encrypted for this Windows account in its own slot. Removing it does not revoke it in Soniox. Software running as the same Windows user may still access protected data. Remove a compromised key in the Soniox Console as well.
 
 The separate **OpenAI voice** menu starts paid, temporary calls. GPT-Live 1.1 receives audio only. GPT-Realtime 2.1 and mini also start voice-only unless screen access and desktop actions are selected for that call. In that case the primary display, action details and tool results may reach OpenAI. The app requires a fresh user gesture to start, discards pending audio on Stop, and does not copy the default provider's preferences into the conversation. Mute silences the microphone. Stop ends the session. A dedicated voice key is encrypted separately for this Windows account. Other software acting as this user may still access protected data.
 
-The table below describes the standard providers. The OpenAI Realtime provider in that table is a different entry point from the temporary calls.
+The table below describes the standard providers with the optional Soniox override off. The OpenAI Realtime provider in that table is a different entry point from the temporary calls.
 
 | Connection | What gets sent and where |
 | --- | --- |

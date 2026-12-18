@@ -9,6 +9,7 @@ const icon = (body) => {
   return svg;
 };
 const icons = {
+  swap: '<path d="M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4"/>',
   copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/>',
   expand: '<path d="M14 4h6v6M4 14v6h6M20 4l-7 7M4 20l7-7"/>',
   collapse: '<path d="M20 10h-6V4M10 20v-6H4M14 10l6-6M10 14l-6 6"/>',

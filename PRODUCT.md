@@ -404,6 +404,8 @@ Press <kbd>Ctrl</kbd> + <kbd>Space</kbd> (<kbd>⌃</kbd> <kbd>Space</kbd> on a M
 
 ## Voice
 
+On Windows x64, [Motion](docs/motion-voice.md) offers the optional Soniox EU transcription service for ordinary voice and held dictation. You must add an EU project key and choose **Use Soniox EU** separately. Audio leaves the device during speech and API charges apply. Tap the shortcut or click the microphone for normal voice commands. Hold the shortcut to review the final text before submitting it. Changing to an incompatible speech route turns off the service. GPT-Live and GPT-Realtime calls have their own settings and never start Soniox.
+
 On a Mac and on Windows, voice works as soon as you install Opensky. A speech program called Whisper is inside the app and turns what you say into text on your computer. It’s free and works offline, and your AI only gets the text.
 
 | Who hears you | When |
@@ -421,14 +423,14 @@ On a Mac and on Windows, voice works as soon as you install Opensky. A speech pr
 | --- | --- |
 | **VOICE-1** | **Settings → Voice** always says who hears you. If it isn’t only your computer, Opensky names the company. |
 | **VOICE-2** | If speech is turned into text here and that fails, voice stops. Your sound is never sent to an AI instead. |
-| **VOICE-3** | Opening the bar starts listening. Hiding it stops listening. You can turn the first part off. |
+| **VOICE-3** | Opening the bar can start local listening. Hiding it stops listening. Soniox requires the shortcut or an explicit listening action. |
 | **VOICE-4** | When an AI hears you directly, opening the bar doesn’t start listening, unless you turned that on yourself. |
 | **VOICE-5** | Opening at login never turns on the microphone. |
 | **VOICE-6** | Opensky never saves your voice. |
 | **VOICE-7** | If it didn’t catch what you said, it lets you try again. It doesn’t guess. |
 | **VOICE-8** | If the microphone delivers nothing for 5 seconds, for example because it was unplugged, listening ends. A quiet room is fine. |
 | **VOICE-9** | Voice is never the only way. Anything you can say, you can type. |
-| **VOICE-10** | While you pause in the middle of a request, the bar keeps listening and Stop stays in reach. Nothing goes to an AI until the pause is over. A live voice connection hears you the whole time, and decides by itself when you’re done. |
+| **VOICE-10** | While you pause in the middle of a request, the bar keeps listening and Stop stays in reach. With local transcription the assistant waits for the end of the pause. Soniox receives live audio and Opensky decides when speech ends. Direct voice providers use their own end detection. |
 
 ### Screens
 
@@ -941,8 +943,10 @@ There are four different things here, and it helps to keep them apart.
 | --- | --- |
 | The app itself: menus, setup, settings | English, Korean, Simplified Chinese and Traditional Chinese. It follows your system, and uses English for the rest |
 | Built-in commands | Full in English, more in Chinese, and [the most common phrases](app/phrases.json) in many others |
-| What you say and what the AI answers | **Settings → Voice → Language**, or automatic. It depends on the speech program and your AI |
+| What you say and what the AI answers | **Settings → Voice → Language** offers automatic detection, one language or an ordered pair. The first is the fallback when the question's language is unclear. Recognition depends on the speech program. |
 | The guides | The README in [74 languages](docs/languages/README.md) |
+
+For two languages the assistant is asked to follow the latest question, respect explicit language requests and preserve mixed dictation. Choosing a pair does not force the recogniser to limit itself to those languages. See [dictation on Windows](docs/motion-voice.md).
 
 ### Rules
 
